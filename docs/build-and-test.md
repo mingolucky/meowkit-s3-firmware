@@ -1,5 +1,24 @@
 # Build and verification
 
+## Automatic CI
+
+The **Firmware CI** GitHub Actions workflow runs on pull requests and pushes,
+and supports manual runs. Two independent checks run on Ubuntu 22.04:
+
+- **Host regression tests** runs the recovery-export Python tests and all eleven
+  ASan/UBSan shell suites listed below. It also checks that excluded Meowgotchi
+  app, tools, SDK hook and capture fixtures have not been added.
+- **Firmware build and SDK SCSI tests** builds `esp32s3box` with Python 3.11 and
+  PlatformIO Core 6.2.0, then tests callbacks from the SDK installed by that build.
+
+The jobs have timeouts, read-only repository permissions, and no device or
+secret requirements. New commits cancel outdated runs for the same PR/branch.
+Action versions are pinned to commit SHAs. The workflow does not flash firmware
+or modify any connected device. Fork pull requests may require a maintainer to
+approve their first workflow run under the upstream repository's Actions policy.
+
+## Local firmware build
+
 Install PlatformIO Core and run from the repository root:
 
 ```sh
