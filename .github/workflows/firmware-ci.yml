@@ -1,0 +1,93 @@
+name: Firmware CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: Host regression tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential zlib1g-dev
+      - name: Verify excluded feature scope
+        run: |
+          python - <<'PY'
+          import subprocess
+          paths = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          forbidden = [p for p in paths if p.startswith('src/app/app_11/') or
+                       any(name in p.lower() for name in ('meowgotchi', 'wifi_hunter', 'raw_tx_guard', 'wireshark'))]
+          if forbidden:
+              raise SystemExit('Excluded feature files found:\n' + '\n'.join(forbidden))
+          PY
+      - name: Test serial recovery export
+        run: python -m unittest discover -s tools/tests -p test_sd_recovery_export.py -v
+      - name: Run sanitizer regression suites
+        run: |
+          for suite in \
+            run_ble_scan \
+            run_idle_power_policy \
+            run_ir_coolix \
+            run_ir_result_flow \
+            run_ir_save \
+            run_ir_saved_matches \
+            run_ir_sender \
+            run_sd_partition \
+            run_storage \
+            run_usb_manager \
+            run_usb_msc; do
+            echo "::group::$suite"
+            bash "tools/tests/$suite.sh"
+            echo '::endgroup::'
+          done
+
+  firmware-build:
+    name: Firmware build and SDK SCSI tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      PLATFORMIO_CORE_DIR: ${{ github.workspace }}/.platformio-ci
+      PYTHONUTF8: '1'
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: .github/requirements-ci.txt
+      - name: Install PlatformIO
+        run: python -m pip install -r .github/requirements-ci.txt
+      - name: Build ESP32-S3 firmware
+        run: python -m platformio run -e esp32s3box
+      - name: Test pinned SDK SCSI callbacks
+        run: |
+          python tools/tests/run_usb_scsi.py \
+            --sdk-source "$PLATFORMIO_CORE_DIR/packages/framework-arduinoespressif32/cores/esp32/USBMSC.cpp"
