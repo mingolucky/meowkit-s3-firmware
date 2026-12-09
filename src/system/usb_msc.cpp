@@ -1,182 +1,169 @@
-/**
- * @file usb_msc.cpp
- * @brief USB MSC U-disk — exposes SD card raw sectors to a host PC.
- *
- * Architecture
- * ────────────
- * static USBMSC s_msc  ← file-scope; constructor calls tinyusb_enable_interface()
- *                          during C++ static-init, BEFORE initArduino()/USB.begin().
- * USB.begin() (ARDUINO_USB_CDC_ON_BOOT=1) starts a CDC+MSC composite device.
- * The MSC LUN has no media initially (mediaPresent=false, block_count=0).
- *
- * On usb_msc_enable():
- *   SD_MMC.end() → sdmmc raw re-init → set callbacks + begin(sectors,512)
- *   → mediaPresent(true)   host sees drive appear (like inserting a card)
- *
- * On usb_msc_disable():
- *   mediaPresent(false) → USBMSC.end() → sdmmc_host_deinit → SD_MMC.begin()
- *
- * Core data-path:
- *   Host USB (GPIO20/19) ↕ TinyUSB USBMSC
- *   ↕ _msc_read_cb / _msc_write_cb
- *   ↕ sdmmc_read/write_sectors()  [ESP-IDF]
- *   ↕ SDMMC hw slot 1, 1-bit  CLK=47 CMD=48 D0=21
- */
 #include "usb_msc.h"
-
+#include "sd_storage.h"
+#include "../bsp/config.h"
 #include <Arduino.h>
-#include <SD_MMC.h>
-#include <USB.h>
 #include <USBMSC.h>
+#include <atomic>
+#include <freertos/semphr.h>
 
 extern "C" {
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
-#include "esp_heap_caps.h"
 }
 
-#include "../bsp/config.h"
+// The constructor registers the MSC interface before Arduino starts USB.
+static USBMSC s_msc;
+static sdmmc_card_t s_card;
+static StaticSemaphore_t s_io_lock_storage;
+static SemaphoreHandle_t s_io_lock = nullptr;
+static bool s_running = false;
+static std::atomic<usb_msc_state_t> s_state{USB_MSC_OFF};
+static std::atomic<uint32_t> s_session{0};
+static std::atomic<unsigned long> s_bytes{0};
+static constexpr uint32_t kSectorSize = 512;
+alignas(4) static uint8_t s_sector[kSectorSize];
 
-/* File-scope global: constructor calls tinyusb_enable_interface() at static-init
- * time, before USB.begin() — so MSC is included in the composite descriptor. */
-static USBMSC                 s_msc;
-static sdmmc_card_t *         s_card    = nullptr;
-static volatile int           s_running = 0;
-static volatile unsigned long s_bytes   = 0;
-
-/* ── Sector callbacks — prefixed to avoid USBMSC.h typedef-name clash ── */
-
-static int32_t _msc_read_cb(uint32_t lba, uint32_t /*offset*/,
-                              void * buf, uint32_t bufsize)
+static int32_t transfer(uint32_t lba, uint32_t offset, void* buffer, uint32_t size, bool writing)
 {
-    if (!s_card) return -1;
-    if (sdmmc_read_sectors(s_card, buf, lba, bufsize / 512) != ESP_OK) return -1;
-    s_bytes += bufsize;
-    return (int32_t)bufsize;
+    const uint32_t session = s_session.load();
+    if (s_state.load() != USB_MSC_SHARING ||
+        xSemaphoreTake(s_io_lock, pdMS_TO_TICKS(1000)) != pdTRUE)
+        return -1;
+
+    int32_t result = -1;
+    if (s_session.load() == session && s_state.load() == USB_MSC_SHARING && offset < kSectorSize &&
+        lba < s_card.csd.capacity && (buffer || !size) && size <= INT32_MAX &&
+        (uint64_t)offset + size <= ((uint64_t)s_card.csd.capacity - lba) * kSectorSize) {
+        auto* data = static_cast<uint8_t*>(buffer);
+        uint32_t remaining = size;
+        while (remaining) {
+            esp_err_t error;
+            uint32_t count;
+            if (!offset && remaining >= kSectorSize) {
+                count = remaining / kSectorSize * kSectorSize;
+                error = writing ? sdmmc_write_sectors(&s_card, data, lba, count / kSectorSize)
+                                : sdmmc_read_sectors(&s_card, data, lba, count / kSectorSize);
+            } else {
+                // A partial write must preserve the other bytes in its sector.
+                count = min(remaining, kSectorSize - offset);
+                error = sdmmc_read_sectors(&s_card, s_sector, lba, 1);
+                if (error == ESP_OK) {
+                    if (writing) {
+                        memcpy(s_sector + offset, data, count);
+                        error = sdmmc_write_sectors(&s_card, s_sector, lba, 1);
+                    } else {
+                        memcpy(data, s_sector + offset, count);
+                    }
+                }
+            }
+            if (error != ESP_OK) {
+                s_state.store(USB_MSC_ERROR);
+                s_msc.mediaPresent(false);
+                break;
+            }
+            remaining -= count;
+            data += count;
+            lba += (offset + count) / kSectorSize;
+            offset = (offset + count) % kSectorSize;
+        }
+        if (!remaining) {
+            s_bytes.fetch_add(size);
+            result = (int32_t)size;
+        }
+    }
+    xSemaphoreGive(s_io_lock);
+    return result;
 }
 
-static int32_t _msc_write_cb(uint32_t lba, uint32_t /*offset*/,
-                               uint8_t * buf, uint32_t bufsize)
+static int32_t read_cb(uint32_t lba, uint32_t offset, void* buffer, uint32_t size)
 {
-    if (!s_card) return -1;
-    if (sdmmc_write_sectors(s_card, buf, lba, bufsize / 512) != ESP_OK) return -1;
-    s_bytes += bufsize;
-    return (int32_t)bufsize;
+    return transfer(lba, offset, buffer, size, false);
 }
 
-static bool _msc_startstop_cb(uint8_t /*pwr*/, bool /*start*/, bool load_eject)
+static int32_t write_cb(uint32_t lba, uint32_t offset, uint8_t* buffer, uint32_t size)
 {
-    if (load_eject) Serial.println("[MSC] host ejected");
+    return transfer(lba, offset, buffer, size, true);
+}
+
+static bool start_stop_cb(uint8_t, bool start, bool eject)
+{
+    const uint32_t session = s_session.load();
+    if (start || !eject || s_state.load() != USB_MSC_SHARING) return true;
+    if (xSemaphoreTake(s_io_lock, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
+    auto expected = USB_MSC_SHARING;
+    if (s_session.load() == session && s_state.compare_exchange_strong(expected, USB_MSC_HOST_EJECTED))
+        s_msc.mediaPresent(false);
+    xSemaphoreGive(s_io_lock);
     return true;
 }
-
-/* ── Public API ──────────────────────────────────────────────────────── */
 
 int usb_msc_enable(void)
 {
     if (s_running) return 1;
+    s_state.store(USB_MSC_OFF);
+    if (!s_io_lock) {
+        s_io_lock = xSemaphoreCreateMutexStatic(&s_io_lock_storage);
+        if (!s_io_lock) return 0;
+        s_msc.vendorID("MeowKit");
+        s_msc.productID("SDCard");
+        s_msc.productRevision("1.0");
+        s_msc.onRead(read_cb);
+        s_msc.onWrite(write_cb);
+        s_msc.onStartStop(start_stop_cb);
+    }
 
-    s_bytes = 0;
+    const bool was_mounted = sd_storage_state() == SD_STORAGE_READY;
+    if (!sd_storage_take_usb()) return 0;
 
-    /* 1. Dismount FAT-FS — release exclusive SDMMC bus ownership */
-    SD_MMC.end();
-
-    /* 2. Re-init SDMMC in 1-bit raw mode (same params as Launcher::initSD) */
-    sdmmc_host_t host  = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz  = SDMMC_FREQ_DEFAULT;    /* 20 MHz */
-    host.slot          = SDMMC_HOST_SLOT_1;
-    host.flags         = SDMMC_HOST_FLAG_1BIT;
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = SDMMC_FREQ_DEFAULT;
+    host.slot = SDMMC_HOST_SLOT_1;
+    host.flags = SDMMC_HOST_FLAG_1BIT;
 
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-    slot.clk   = (gpio_num_t)HAL_PIN_SD_CLK;
-    slot.cmd   = (gpio_num_t)HAL_PIN_SD_CMD;
-    slot.d0    = (gpio_num_t)HAL_PIN_SD_D0;
+    slot.clk = (gpio_num_t)HAL_PIN_SD_CLK;
+    slot.cmd = (gpio_num_t)HAL_PIN_SD_CMD;
+    slot.d0 = (gpio_num_t)HAL_PIN_SD_D0;
     slot.width = 1;
-    slot.flags = 0;
 
-    if (sdmmc_host_init() != ESP_OK) {
-        Serial.println("[MSC] sdmmc_host_init failed");
-        goto fail_remount;
-    }
-    if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot) != ESP_OK) {
-        Serial.println("[MSC] sdmmc_host_init_slot failed");
-        sdmmc_host_deinit();
-        goto fail_remount;
-    }
-    s_card = (sdmmc_card_t *)heap_caps_malloc(sizeof(sdmmc_card_t),
-                                               MALLOC_CAP_DEFAULT);
-    if (!s_card) {
-        sdmmc_host_deinit();
-        goto fail_remount;
-    }
-    if (sdmmc_card_init(&host, s_card) != ESP_OK) {
-        Serial.println("[MSC] sdmmc_card_init failed");
-        free(s_card); s_card = nullptr;
-        sdmmc_host_deinit();
-        goto fail_remount;
+    esp_err_t result = sdmmc_host_init();
+    const bool host_ready = result == ESP_OK;
+    if (result == ESP_OK) result = sdmmc_host_init_slot(host.slot, &slot);
+    if (result == ESP_OK) result = sdmmc_card_init(&host, &s_card);
+    if (result == ESP_OK && (!s_card.is_mem || s_card.csd.sector_size != kSectorSize ||
+                             !s_msc.begin(s_card.csd.capacity, kSectorSize)))
+        result = ESP_ERR_NOT_SUPPORTED;
+    if (result != ESP_OK) {
+        if (host_ready) sdmmc_host_deinit();
+        sd_storage_return_usb(was_mounted);
+        Serial.printf("[MSC] Start failed: %s\n", esp_err_to_name(result));
+        return 0;
     }
 
-    /* 3. Wire callbacks, set LUN geometry, expose media to host.
-     *    USB is already a CDC+MSC composite — host polls test_unit_ready
-     *    every few seconds; mediaPresent(true) makes the drive appear. */
-    s_msc.vendorID("MeowKit");
-    s_msc.productID("SDCard");
-    s_msc.productRevision("1.0");
-    s_msc.onRead(_msc_read_cb);
-    s_msc.onWrite(_msc_write_cb);
-    s_msc.onStartStop(_msc_startstop_cb);
+    s_bytes.store(0);
+    s_running = true;
+    s_session.fetch_add(1);
+    s_state.store(USB_MSC_SHARING);
     s_msc.mediaPresent(true);
-    if (!s_msc.begin((uint32_t)s_card->csd.capacity,
-                     (uint16_t)s_card->csd.sector_size)) {
-        Serial.println("[MSC] USBMSC.begin() failed");
-        free(s_card); s_card = nullptr;
-        sdmmc_host_deinit();
-        goto fail_remount;
-    }
-
-    s_running = 1;
-    Serial.printf("[MSC] enabled — %lu sectors × %u B\n",
-                  (unsigned long)s_card->csd.capacity,
-                  (unsigned)s_card->csd.sector_size);
     return 1;
-
-fail_remount:
-    SD_MMC.setPins(HAL_PIN_SD_CLK, HAL_PIN_SD_CMD, HAL_PIN_SD_D0);
-    SD_MMC.begin("/sdcard", true, false, 10000);
-    return 0;
 }
 
 void usb_msc_disable(void)
 {
     if (!s_running) return;
+    auto expected = USB_MSC_SHARING;
+    s_state.compare_exchange_strong(expected, USB_MSC_STOPPING);
+    if (xSemaphoreTake(s_io_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
 
-    /* Signal host: media removed (host unmounts the drive) */
+    // Keep callback pointers installed while TinyUSB is running.
     s_msc.mediaPresent(false);
-    s_msc.end();            /* clear callbacks + block info */
-
-    /* Release raw SDMMC resources */
-    if (s_card) {
-        sdmmc_host_deinit();
-        free(s_card);
-        s_card = nullptr;
-    }
-    s_running = 0;
-
-    /* Remount FAT-FS for the rest of the firmware */
-    SD_MMC.setPins(HAL_PIN_SD_CLK, HAL_PIN_SD_CMD, HAL_PIN_SD_D0);
-    if (!SD_MMC.begin("/sdcard", true, false, 10000)) {
-        Serial.println("[MSC] FS remount failed");
-    } else {
-        Serial.println("[MSC] FS remounted");
-    }
+    sdmmc_host_deinit();
+    s_running = false;
+    if (s_state.load() == USB_MSC_STOPPING) s_state.store(USB_MSC_STOPPED);
+    xSemaphoreGive(s_io_lock);
+    sd_storage_return_usb(true);
 }
 
-int usb_msc_is_active(void)
-{
-    return s_running;
-}
-
-unsigned long usb_msc_bytes_transferred(void)
-{
-    return s_bytes;
-}
+int usb_msc_is_active(void) { return s_running; }
+usb_msc_state_t usb_msc_get_state(void) { return s_state.load(); }
+unsigned long usb_msc_bytes_transferred(void) { return s_bytes.load(); }

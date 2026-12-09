@@ -1,90 +1,51 @@
-/**
- * @file app_03.h
- * @brief App03 — Classic Analog VU Meter
- *
- * Render pipeline:
- *   1. memcpy bgPatch → workSpr   (fresh BG each frame)
- *   2. needle → workSpr           (chroma-keyed rotate/zoom)
- *   3. alpha foreground mask -> workSpr (curved edge only)
- *   4. workSpr -> LCD (single transfer, no ghost trails)
- *
- * PSRAM budget:
- *   _bgPatch      220×180×2 ≈  79 KB
- *   _workSpr      220×180×2 ≈  79 KB
- *   _maskPixels   132 x 62 x 4 = 32 KB
- *   _needleSprite  12×(kNeedleLen+8)×2 ≈  3 KB
- */
+/** App03 - Audio Meter: five stereo visualization modes. */
 #pragma once
 #include <mooncake.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/queue.h>
 #include "driver/i2s.h"
 #include "../../bsp/devices.h"
 #include "../../bsp/audio/ES7210_Class.hpp"
+#include "audio_meter_view.h"
+#include "audio_meter_particles.h"
 
-using namespace mooncake;
-
-namespace MOONCAKE::APPS
-{
-    class App03 : public AppAbility {
-    public:
-        App03(DEVICES* device);
-        void onOpen()    override;
-        void onRunning() override;
-        void onClose()   override;
-
-    private:
-        DEVICES* _device = nullptr;
-
-        /* ── Deferred-init state machine ── */
-        enum class InitState : uint8_t { Idle, Loading, Ready, Failed };
-        InitState _initState = InitState::Idle;
-        void _doHeavyInit();
-
-        /* ── Audio capture (FreeRTOS task, core 0, priority 2) ── */
-        ES7210_Class       _codec;
-        TaskHandle_t       _captureTask = nullptr;
-        volatile bool      _taskRun     = false;
-        std::atomic<float> _latestAngle {0.0f};
-
-        /* ── Render state ── */
-        uint32_t _lastFrameMs     = 0;
-        float    _lastRenderAngle = -999.0f;
-
-        LGFX_Sprite* _bgPatch      = nullptr;
-        LGFX_Sprite* _workSpr      = nullptr;
-        LGFX_Sprite* _needleSprite = nullptr;
-        uint32_t*    _maskPixels   = nullptr; // cached ARGB foreground (32 KB)
-
-        bool _codecReady = false;
-        bool _i2sReady   = false;
-
-        /* ── Tuning ─────────────────────────────────────────────────── */
-        static constexpr int32_t kNeedleLen = 150;   // tip-to-pivot (px)
-
-        static constexpr int32_t kPatchX = 50;
-        static constexpr int32_t kPatchY = 60;
-        static constexpr int32_t kPatchW = 220;
-        static constexpr int32_t kPatchH = 180;
-        static constexpr int32_t kWorkH  = 180;
-
-        /* Chroma key for needle sprite (magenta) */
-        static constexpr uint32_t kChroma24 = 0xFF00FFu;
-
-        /* Needle rotation pivot in screen coordinates — tune to match the BG image */
-        static constexpr float kPivotX = 160.0f;
-        static constexpr float kPivotY = 239.0f;
-
-        float _pivotX = kPivotX;
-        float _pivotY = kPivotY;
-
-        /* ── DSP task ── */
-        static void _captureTaskEntry(void* arg);
-        void        _captureLoop();
-
-        /* ── Helpers ── */
-        static float    _calcAmplitude(const int16_t* buf, size_t mono);
-        void _releaseResources();
-    };
+namespace MOONCAKE::APPS {
+class App03 : public mooncake::AppAbility {
+public:
+    explicit App03(DEVICES* device);
+    void onOpen() override;
+    void onRunning() override;
+    void onClose() override;
+private:
+    enum class InitState : uint8_t { Idle, Loading, Ready, Failed };
+    DEVICES* _device;
+    InitState _initState = InitState::Idle;
+    ES7210_Class _codec;
+    bool _codecReady = false;
+    bool _i2sReady = false;
+    LGFX_Sprite* _canvas = nullptr;
+    audio_meter::view::AnalogVu _dial;
+    audio_meter::view::Particles _particles;
+    audio_meter::Processor* _processor = nullptr;
+    audio_meter::AudioFrame _frame {};
+    audio_meter::view::Animation _animation {};
+    audio_meter::view::Readouts _readouts {};
+    QueueHandle_t _frames = nullptr;
+    TaskHandle_t _captureTask = nullptr;
+    std::atomic<bool> _taskRun {false};
+    std::atomic<bool> _captureStopped {true};
+    std::atomic<uint32_t> _lastCaptureMs {0};
+    uint32_t _lastFrameMs = 0;
+    bool _presented = false;
+    bool _lastLive = false;
+    uint8_t _mode = 0;
+    bool _bPending = false;
+    void _doHeavyInit();
+    void _fail(const char* message);
+    void _releaseResources();
+    static void _captureTaskEntry(void* arg);
+    void _captureLoop();
+};
 }

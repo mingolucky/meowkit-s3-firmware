@@ -4,13 +4,17 @@
 namespace MOONCAKE::APPS {
 void App09::_updateLed() {
     const uint32_t now = millis();
-    // Keep the same continuous strobe while learning or scanning, including TX gaps.
     const bool scanning = _scene == Scene::Scan && _scan.running && !_scan.paused;
-    const bool active = _rxEnabled || scanning || (_txBusy.load() && !_txCancel.load()) || (_ledUntil && int32_t(_ledUntil - now) > 0);
+    const bool sending = _txBusy.load() && !_txCancel.load();
+    // All infrared activity shares magenta: 10ms on, 90ms off.
+    // Continue across scan / held-send gaps and acknowledge short frames.
+    const bool active = _rxEnabled || scanning || sending ||
+        (_ledUntil && int32_t(_ledUntil - now) > 0);
     if (active && !_ledActive) _ledPhaseStart = now;
-    const bool on = active && ((now - _ledPhaseStart) / 60) % 2 == 0;
+    const uint32_t elapsed = now - _ledPhaseStart;
+    const bool on = active && elapsed % 100 < 10;
     if (on != _ledOn) {
-        if (on) _device->led.setColor(WS2812B_Class::WHITE);
+        if (on) _device->led.setColor(WS2812B_Class::MAGENTA);
         else _device->led.off();
     }
     _ledActive = active; _ledOn = on;

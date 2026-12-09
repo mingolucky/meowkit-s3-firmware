@@ -1,0 +1,39 @@
+{
+  "repository": "https://github.com/sha5b/M5Stack-Lyrebird",
+  "commit": "9e213a6a8a26f7b67444b732f2d28b52a0f24a46",
+  "license": "CC-BY-NC-SA-4.0",
+  "files": {
+    "src/syrinx.cpp": {
+      "sha256": "35a6136a07d30631f0bf4174b5f39b45aea2f0f9171a2b4ce7e2c555df455f92",
+      "git_blob_sha1": "964760c56269b39310127d04ab044ddb5ee37ba1"
+    },
+    "src/chorus.cpp": {
+      "sha256": "71b4f15a111980329f1adb15c150919500c42da25553bdc53777ca4cdd7874a1",
+      "git_blob_sha1": "346a8e3af5f6e1ad2b497fe6dd4b6e677ef86267"
+    },
+    "include/syrinx.h": {
+      "sha256": "6791a054481c16908e460946358d24e078cd355b1f8ea68ca9fa15eba34b2516",
+      "git_blob_sha1": "388c140f48197f24a1bcb708dfaa547556a73822"
+    },
+    "include/chorus.h": {
+      "sha256": "2e4004e1366014517c3a42a58487fbc3a7cb7a7d9eb9aac3e4146ab3696593c5",
+      "git_blob_sha1": "41f9c29d3538f93d7b3489ce8e2e5b92027b7b74"
+    },
+    "include/bird_data.h": {
+      "sha256": "333c6dcfbc9bec4d929276adb387e31f85fec3c0ec158063909bf90cced171d4",
+      "git_blob_sha1": "a6fa0994a16852335f9d3ee9a2f07da652e53e0e"
+    },
+    "include/calibration.h": {
+      "sha256": "6f072f5a557fbc8a04739ea64a9eb7c1d0af531bb88e854f4fcef06d87d6ba29",
+      "git_blob_sha1": "04019bb4a423f9ebb07ac91ee210671851452a58"
+    },
+    "include/galaxy_data.h": {
+      "sha256": "2b21f885db1e01a19a0b0756b75eb1ccde1adb1a3f49908e861a034349e902d2",
+      "git_blob_sha1": "cea1843debf85f6b511ed294d603707ea9cf2ef7"
+    },
+    "README.md": {
+      "sha256": "e776929892a106a54ed05de384d496971a2ba46a303e4048fcdacbdd0e092f15",
+      "git_blob_sha1": "d7e646d8c669eab7e183e0e55cf76ec27008816e"
+    }
+  }
+}

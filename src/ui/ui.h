@@ -76,7 +76,7 @@ LV_IMG_DECLARE(ui_img_pcmontior_png);      // assets/pcmontior.png
 /* ── Semantic app icons (SquareLine Studio export) ── */
 LV_IMG_DECLARE(ui_img_dino_png);           // App 01 Dino Game
 LV_IMG_DECLARE(ui_img_matrix_rain_png);    // App 02 Matrix Rain
-LV_IMG_DECLARE(ui_img_vu_meter_png);       // App 03 VU Meter
+LV_IMG_DECLARE(ui_img_vu_meter_png);       // App 03 Audio Meter
 LV_IMG_DECLARE(ui_img_retro_tv_png);       // App 04 Retro TV
 LV_IMG_DECLARE(ui_img_pc_montior_png);     // App 05 PC Monitor (alt spelling)
 LV_IMG_DECLARE(ui_img_air_mouse_png);      // App 06 Air Mouse
@@ -85,6 +85,7 @@ LV_IMG_DECLARE(ui_img_ble_spam_png);       // App 07 BLE Spam
 LV_IMG_DECLARE(ui_img_badusb_png);         // App 08 BadUSB
 LV_IMG_DECLARE(ui_img_infrared_png);       // App 09 Infrared
 LV_IMG_DECLARE(ui_img_nfc_png);            // App 10: NFC
+LV_IMG_DECLARE(ui_img_lyrebird_png);       // App 11: Lyrebird
 LV_IMG_DECLARE(ui_img_smarthome_png);      // App 13 (stub)
 LV_IMG_DECLARE(ui_img_webserial_png);      // App 14 (stub)
 LV_IMG_DECLARE(ui_img_aichat_png);         // App 15 (stub)

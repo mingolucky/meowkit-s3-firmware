@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.5] - 2026-12-09
+
+- Keep the USB download port available while the browser waits for permission during a BOOT-free update.
+- Add five Audio Meter views: analog VU, waveform, spectrum, stereo vector, and particles. Press A or B to switch views and hold B to exit.
+- Add Lyrebird, an offline synthesizer with songs from 2,423 bird species and solo and chorus playback. See the [credits and license](src/app/app_11/THIRD_PARTY.md).
+- Add SD card mounting and ejection in System settings and coordinate local file access with USB storage sharing.
+- Sync infrared and NFC saves before renaming their temporary files. Report full-card errors and keep recovery files when a rename fails.
+- Simplify the Infrared remote lists and indicate learning, scanning, and transmission with a magenta LED pulse.
+
 ## [1.0.4] - 2026-11-04
 
 - Rework Infrared learning, saved remotes, and universal-library scanning with decoded and RAW signals.

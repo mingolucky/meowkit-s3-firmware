@@ -1,4 +1,6 @@
 #include "infrared.h"
+#include "../../system/sd_storage.h"
+#include <cerrno>
 #include <cstring>
 
 namespace {
@@ -90,6 +92,7 @@ bool App09::_loadRemote(const String& path) {
 }
 
 bool App09::_writeRemote(const String& path, const std::vector<meow_ir::Signal>& signals, bool create) {
+    if (sd_storage_state() != SD_STORAGE_READY) { _lastError = "Mount SD in System"; return false; }
     if (path.length() > 220 || signals.size() > meow_ir::MaxButtons) { _lastError = "Remote too large"; return false; }
     for (const auto& signal : signals) {
         if (!meow_ir::validSignal(signal)) { _lastError = "Invalid signal; original kept"; return false; }
@@ -102,22 +105,23 @@ bool App09::_writeRemote(const String& path, const std::vector<meow_ir::Signal>&
     }
     const bool existed = SD_MMC.exists(path);
     if (create && existed) { _lastError = "File already exists"; return false; }
-    File file = SD_MMC.open(temporary, FILE_WRITE);
-    if (!file) { _lastError = "Cannot create temporary file"; return false; }
-    size_t expected = 0;
-    bool ok = true;
-    auto write = [&](const std::string& text) {
-        expected += text.size();
-        ok &= file.write(reinterpret_cast<const uint8_t*>(text.data()), text.size()) == text.size();
+    const int fd = sd_storage_create_file(temporary.c_str());
+    if (fd < 0) { _lastError = "Cannot create temporary file"; return false; }
+    auto write = [fd](const std::string& text) {
+        return sd_storage_write_all(fd, text.data(), text.size());
     };
-    write("Filetype: IR signals file\nVersion: 1\n");
-    for (const auto& signal : signals) { write(meow_ir::serialize(signal)); yield(); }
-    file.flush();
-    ok &= file.size() == expected;
-    file.close();
-    if (!ok) {
+    bool written = write("Filetype: IR signals file\nVersion: 1\n");
+    for (const auto& signal : signals) {
+        if (!written) break;
+        written = write(meow_ir::serialize(signal));
+        yield();
+    }
+    const int write_error = written ? 0 : errno;
+    const bool synced = sd_storage_sync_close(fd);
+    if (!written || !synced) {
+        const bool full = (written ? errno : write_error) == ENOSPC;
         SD_MMC.remove(temporary);
-        _lastError = "Write failed; original kept";
+        _lastError = full ? "SD card full; original kept" : "Save failed; original kept";
         return false;
     }
     if (existed && !SD_MMC.rename(path, backup)) {
@@ -178,7 +182,7 @@ void App09::_refreshFiles() {
     _entries.insert(_entries.end(), directories.begin(), directories.end());
     _entries.insert(_entries.end(), files.begin(), files.end());
     for (const auto& entry : _entries) {
-        _items.push_back({entry, ""});
+        _items.push_back({entry});
     }
     meow_ir::listMove(0, _items.size(), _listVisible(), _selected, _top);
 }

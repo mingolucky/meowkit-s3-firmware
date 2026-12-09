@@ -12,6 +12,7 @@
 
 #include "../ui.h"
 #include "../ui_sd_bridge.h"
+#include "../../system/sd_storage.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +38,6 @@ static lv_obj_t * _file_list                 = NULL;
 
 typedef struct {
     char    path[SD_PATH_MAX];
-    uint8_t is_dir;
 } sd_item_t;
 
 /* ── Forward declaration ─────────────────────────────────────────── */
@@ -64,7 +64,7 @@ static void _item_click_cb(lv_event_t * e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     sd_item_t * it = (sd_item_t *)lv_event_get_user_data(e);
-    if (!it || !it->is_dir) return;
+    if (!it) return;
     strncpy(_current_path, it->path, sizeof(_current_path) - 1);
     _current_path[sizeof(_current_path) - 1] = '\0';
     _build_file_list();
@@ -88,13 +88,18 @@ static void _visit_entry(const char * name, int is_dir, void * user)
     const char * display_name = name;
     if (strcasecmp(name, "System Volume Information") == 0) display_name = "system";
 
-    sd_item_t * it = (sd_item_t *)malloc(sizeof(sd_item_t));
-    if (!it) return;
-    it->is_dir = (uint8_t)(is_dir != 0);
-    if (strcmp(_current_path, "/") == 0)
-        snprintf(it->path, sizeof(it->path), "/%s", name);
-    else
-        snprintf(it->path, sizeof(it->path), "%s/%s", _current_path, name);
+    sd_item_t * it = NULL;
+    if (is_dir) {
+        it = (sd_item_t *)malloc(sizeof(sd_item_t));
+        if (it) {
+            int length = snprintf(it->path, sizeof(it->path), "%s%s%s", _current_path,
+                                  strcmp(_current_path, "/") == 0 ? "" : "/", name);
+            if (length < 0 || (size_t)length >= sizeof(it->path)) {
+                free(it);
+                it = NULL;
+            }
+        }
+    }
 
     /* Match the Wi-Fi list: 4 rows in a 152px container, 38px per row. */
     lv_obj_t * btn = lv_btn_create(_file_list);
@@ -119,14 +124,18 @@ static void _visit_entry(const char * name, int is_dir, void * user)
     lv_obj_set_x(icon, 6);
 
     lv_obj_t * lbl = lv_label_create(btn);
+    lv_obj_set_width(lbl, 250);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
     lv_label_set_text(lbl, display_name);
     lv_obj_set_style_text_color(lbl, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_text_font(lbl, &ui_font_name_14, 0);
     lv_obj_set_align(lbl, LV_ALIGN_LEFT_MID);
     lv_obj_set_x(lbl, 24);
 
-    lv_obj_add_event_cb(btn, _item_click_cb,  LV_EVENT_CLICKED, it);
-    lv_obj_add_event_cb(btn, _item_delete_cb, LV_EVENT_DELETE,  it);
+    if (it) {
+        lv_obj_add_event_cb(btn, _item_click_cb, LV_EVENT_CLICKED, it);
+        lv_obj_add_event_cb(btn, _item_delete_cb, LV_EVENT_DELETE, it);
+    } else lv_obj_clear_flag(btn, LV_OBJ_FLAG_CLICKABLE);
     ctx->row++;
 }
 
@@ -149,10 +158,19 @@ static void _build_file_list(void)
 
     if (rc != 0 || ctx.row == 0) {
         lv_obj_t * lbl = lv_label_create(_file_list);
-        lv_label_set_text(lbl, rc != 0 ? "(No SD card)" : "(Empty)");
+        const char * text = "Empty folder";
+        if (rc != 0) {
+            sd_storage_state_t state = sd_storage_state();
+            text = state == SD_STORAGE_USB ? "Card shared over USB" :
+                   state == SD_STORAGE_READY ? "Cannot open folder" :
+                                              "Mount SD in System";
+        }
+        lv_label_set_text(lbl, text);
+        lv_obj_set_width(lbl, 260);
+        lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_color(lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(lbl,  &ui_font_name_14, 0);
-        lv_obj_set_pos(lbl, 60, 50);
+        lv_obj_set_pos(lbl, 10, 50);
     }
 }
 
@@ -179,6 +197,11 @@ static void _on_key_b_click(lv_event_t * e)
 void ui_event_sd_card_files(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
+    if (event_code == LV_EVENT_SCREEN_LOADED) {
+        strcpy(_current_path, "/");
+        _build_file_list();
+        return;
+    }
     if (event_code == LV_EVENT_GESTURE &&
         lv_indev_get_gesture_dir(lv_indev_get_act()) == LV_DIR_BOTTOM) {
         lv_indev_wait_release(lv_indev_get_act());
@@ -308,8 +331,6 @@ void ui_sd_card_files_screen_init(void)
     lv_obj_set_style_text_color(ui_key_b_back, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_key_b_back, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_key_b_back, &ui_font_name_14, LV_PART_MAIN | LV_STATE_DEFAULT);
-
-    _build_file_list();
 
     lv_obj_add_event_cb(ui_sd_card_files, ui_event_sd_card_files, LV_EVENT_ALL, NULL);
 }

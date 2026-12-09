@@ -48,17 +48,15 @@
 #include "../../bsp/porting/lv_port_indev.h"
 #include "../../bsp/porting/lv_port_fs.h"
 #include "../../ui/ui_rtc_bridge.h"
-#include "../../ui/ui_sd_bridge.h"
 #include "../../ui/ui_wifi_bridge.h"
 #include "../../ui/screens/ui_sd_card_files.h"
 #include "../../system/usb_msc.h"
-#include "../../system/usb_manager.h"
+#include "../../system/sd_storage.h"
 #include "../../system/settings_bridge.h"  /* includes persist internally */
 #include "../../system/power_mgmt.h"
 #include "../../system/mk_events.h"
 #include "../../system/system_sound.h"
 #include <Arduino.h>
-#include <SD_MMC.h>
 #include <lvgl.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -432,32 +430,8 @@ void Launcher::closeRunningApp()
 
 void Launcher::initSD()
 {
-    Serial.println("[Launcher] Mounting SD (SDMMC 1-bit)...");
-
-    /* Pin assignment */
-    if (!SD_MMC.setPins(HAL_PIN_SD_CLK, HAL_PIN_SD_CMD, HAL_PIN_SD_D0)) {
-        Serial.println("[Launcher] SD pin config failed");
-        _sd_ready = false;
-        return;
-    }
-
-    /* Try mounting — single attempt at safe speed, max ~5s timeout */
-    Serial.printf("[Launcher] SD attempt @ 10MHz (1-bit)...\n");
-    bool mounted = SD_MMC.begin("/sdcard", true, false, 10000);
-
-    if (!mounted || SD_MMC.cardType() == CARD_NONE) {
-        SD_MMC.end();
-        Serial.println("[Launcher] SD mount failed — running without SD");
-        _sd_ready = false;
-        return;
-    }
-
-    uint64_t sizeMB = SD_MMC.cardSize() / (1024 * 1024);
-    Serial.printf("[Launcher] SD OK — %lluMB  Total: %lluMB  Used: %lluMB\n",
-                  (unsigned long long)sizeMB,
-                  (unsigned long long)(SD_MMC.totalBytes() / (1024 * 1024)),
-                  (unsigned long long)(SD_MMC.usedBytes()  / (1024 * 1024)));
-    _sd_ready = true;
+    sd_storage_init(_device->sd);
+    _sd_ready = sd_storage_state() == SD_STORAGE_READY;
 }
 
 /* ── Install apps ──────────────────────────────────── */
@@ -479,9 +453,7 @@ void Launcher::initLVGL()
     lv_port_disp_init(&_device->Lcd);
     lv_port_indev_init(&_device->ctp);
 
-    if (_sd_ready) {
-        lv_fs_fatfs_init();
-    }
+    lv_fs_fatfs_init();
 
     _lvgl_inited = true;
 }
@@ -586,13 +558,15 @@ void Launcher::updateStatusBar()
 
     /* ── SD card hot-plug: detect changes and push events ── */
     {
-        bool sd_present = (ui_sd_present() != 0);
+        if (!_app_running) sd_storage_probe();
+        const auto state = sd_storage_state();
+        const bool sd_present = state == SD_STORAGE_READY;
         if (sd_present != _sd_ready) {
             mk_event_push(sd_present ? MK_EVT_SD_INSERTED : MK_EVT_SD_REMOVED);
         }
         _sd_ready = sd_present;
         if (ui_sd_on && ui_sd_null) {
-            if (sd_present) {
+            if (sd_present || state == SD_STORAGE_USB) {
                 lv_obj_clear_flag(ui_sd_on,  LV_OBJ_FLAG_HIDDEN);
                 lv_obj_add_flag(  ui_sd_null, LV_OBJ_FLAG_HIDDEN);
             } else {
@@ -788,21 +762,8 @@ void Launcher::handleNavigationEvent(mk_event_t evt)
 
     /* ── USB MSC screen ── */
     if (cur == ui_usb_msc) {
-        if (a) {
-            if (usb_msc_is_active()) {
-                usb_manager_release(USB_MODE_MSC);
-                if (ui_usb_msc_label) lv_label_set_text(ui_usb_msc_label, "Ejected - safe to unplug");
-                Serial.println("[Launcher] MSC ejected via A");
-            } else {
-                if (ui_usb_msc_label) lv_label_set_text(ui_usb_msc_label, "Already ejected");
-            }
-            return;
-        }
-        if (b) {
-            usb_manager_release(USB_MODE_MSC);
-            _ui_screen_change(&ui_settings, LV_SCR_LOAD_ANIM_FADE_ON, 300, 0, &ui_settings_screen_init);
-            return;
-        }
+        if (a || b) ui_usb_msc_action(b);
+        return;
     }
     if (cur == ui_wifi) {
         if (a) { ui_wifi_connect_focused(); return; }

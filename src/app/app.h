@@ -15,10 +15,10 @@
 /* ── LVGL icon declarations ── */
 #include "../ui/ui.h"
 
-/* ── Active native app headers (app_01 ~ app_10) ── */
+/* ── Active native app headers (app_01 ~ app_11) ── */
 #include "app_01/dino.h"        /* Dino         */
 #include "app_02/matrix_rain.h" /* Matrix Rain  */
-#include "app_03/vu_meter.h"    /* VU Meter     */
+#include "app_03/vu_meter.h"    /* Audio Meter  */
 #include "app_04/retro_tv.h"    /* Retro TV     */
 #include "app_05/pc_monitor.h"  /* PC Monitor   */
 #include "app_06/air_mouse.h"   /* Air Mouse    */
@@ -26,6 +26,7 @@
 #include "app_08/badusb.h"      /* Bad USB      */
 #include "app_09/infrared.h"    /* Infrared     */
 #include "app_10/nfc.h"         /* NFC          */
+#include "app_11/lyrebird.h"    /* Lyrebird     */
 
 #include <mooncake.h>
 #include <memory>
@@ -36,10 +37,10 @@
  */
 inline void registerAllApps(mooncake::Mooncake& mc, DEVICES* dev)
 {
-    /* Menu visual order: left → right, top → bottom (app_01 … app_09) */
+    /* Menu visual order: left → right, top → bottom (app_01 … app_11) */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App01>(dev));     /* app_01  Dino         */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App02>(dev));     /* app_02  Matrix Rain  */
-    mc.installApp(std::make_unique<MOONCAKE::APPS::App03>(dev));     /* app_03  VU Meter     */
+    mc.installApp(std::make_unique<MOONCAKE::APPS::App03>(dev));     /* app_03  Audio Meter  */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App04>(dev));     /* app_04  Retro TV     */
     mc.installApp(std::make_unique<MOONCAKE::APPS::PCMonitor>(dev)); /* app_05  PC Monitor   */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App06>(dev));     /* app_06  Air Mouse    */
@@ -47,6 +48,7 @@ inline void registerAllApps(mooncake::Mooncake& mc, DEVICES* dev)
     mc.installApp(std::make_unique<MOONCAKE::APPS::AppBadUSB>(dev)); /* app_08  Bad USB      */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App09>(dev));     /* app_09  Infrared     */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App10>(dev));     /* app_10  NFC          */
+    mc.installApp(std::make_unique<MOONCAKE::APPS::App11>(dev));     /* app_11  Lyrebird     */
 }
 
 /**
@@ -58,7 +60,7 @@ inline void registerAllApps(mooncake::Mooncake& mc, DEVICES* dev)
 static const void* const APP_BUILTIN_ICONS[] = {
     &ui_img_dino_png,        /* app_01  Dino        */
     &ui_img_matrix_rain_png, /* app_02  Matrix Rain */
-    &ui_img_vu_meter_png,    /* app_03  VU Meter    */
+    &ui_img_vu_meter_png,    /* app_03  Audio Meter */
     &ui_img_retro_tv_png,    /* app_04  Retro TV    */
     &ui_img_pc_montior_png,  /* app_05  PC Monitor  */
     &ui_img_air_mouse_png,   /* app_06  Air Mouse   */
@@ -66,6 +68,7 @@ static const void* const APP_BUILTIN_ICONS[] = {
     &ui_img_badusb_png,      /* app_08  Bad USB     */
     &ui_img_infrared_png,    /* app_09  Infrared    */
     &ui_img_nfc_png,         /* app_10  NFC         */
+    &ui_img_lyrebird_png,    /* app_11  Lyrebird    */
 };
 static const int APP_BUILTIN_ICONS_COUNT =
     (int)(sizeof(APP_BUILTIN_ICONS) / sizeof(APP_BUILTIN_ICONS[0]));
