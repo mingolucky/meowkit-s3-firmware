@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.6] - 2026-12-10
+
+- Restore App 07 and its icon in the application menu, and include its sources in the release archive.
+- Regenerate embedded GIF, system sound, and Audio Meter artwork references for the current build directory.
+- Update the firmware version shown by the device to v1.0.6.
+
 ## [1.0.5] - 2026-12-09
 
 - Keep the USB download port available while the browser waits for permission during a BOOT-free update.
