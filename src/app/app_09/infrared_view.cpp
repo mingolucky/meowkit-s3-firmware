@@ -4,6 +4,44 @@
 
 namespace MOONCAKE::APPS {
 using namespace meow_ir::ui;
+namespace {
+// Static 180x64 remote / IR / receiver illustration. Draw only on scene changes.
+template<typename LCD>
+void drawLearnIllustration(LCD& lcd, int x, int y) {
+    constexpr uint16_t shell = 0xC618, rim = 0xE71C, button = 0xFFFF;
+    constexpr uint16_t receiver = 0xBDF7, screen = 0x0000;
+    constexpr uint16_t orange = 0xF246, lime = 0xD766;
+
+    lcd.fillRoundRect(x + 16, y + 16, 41, 32, 5, shell);
+    lcd.fillCircle(x + 16, y + 32, 16, shell);
+    lcd.fillCircle(x + 15, y + 32, 11, rim);
+    lcd.fillCircle(x + 15, y + 32, 6, button);
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            const uint16_t color = col == 2 && row == 0 ? orange :
+                col == 2 && row == 2 ? lime : button;
+            lcd.fillRoundRect(x + 28 + col * 9, y + 20 + row * 9, 7, 7, 2, color);
+        }
+    }
+
+    // Fixed red-to-pink wave colors match the revised reference; no animation.
+    constexpr int radii[] = {14, 26, 40};
+    constexpr uint16_t waves[] = {0xF9C7, 0xFAEB, 0xFC71};
+    for (int i = 0; i < 3; ++i)
+        lcd.drawArc(x + 62, y + 32, radii[i], radii[i] - 5, 315, 45, waves[i]);
+
+    lcd.fillRoundRect(x + 110, y, 70, 62, 8, receiver);
+    lcd.fillRoundRect(x + 118, y + 8, 54, 40, 5, screen);
+    lcd.fillRoundRect(x + 114, y + 53, 62, 9, 4, button);
+    lcd.fillRect(x + 117, y + 60, 27, 4, receiver);
+    lcd.fillRect(x + 159, y + 60, 13, 4, receiver);
+    for (int i = 0; i < 3; ++i) {
+        lcd.fillRect(x + 146 + i * 8, y + 54, 6, 4, lime);
+        lcd.drawLine(x + 148 + i * 8, y + 54, x + 150 + i * 8, y + 57, receiver);
+    }
+}
+} // namespace
+
 void App09::_drawNameKeyboard() {
     auto& lcd = _device->Lcd;
     char count[12]; snprintf(count, sizeof(count), "%u/23", unsigned(strlen(_name)));
@@ -48,7 +86,6 @@ void App09::_drawList(const char* title, const char* action) {
     _drawFooter(_scene == Scene::Files && !_libraryBrowser ? "^v R:Del" : "[^v]Select", action,
                 _scene == Scene::Main ? "Exit" : "Back");
     const int count = _items.size();
-    const bool single = _singleLineList();
     const int visible = _listVisible();
     meow_ir::listMove(0, count, visible, _selected, _top);
     if (!count) {
@@ -57,12 +94,10 @@ void App09::_drawList(const char* title, const char* action) {
     }
     for (int row = 0; row < visible && _top + row < count; ++row) {
         int index = _top + row;
-        auto titleText = clipped(_items[index].title), sub = clipped(_items[index].subtitle);
-        if (single) hp::drawListItem(lcd, row, titleText.c_str(), index == _selected);
-        else hp::drawListItemSub(lcd, row, titleText.c_str(), sub.c_str(), index == _selected);
+        auto titleText = clipped(_items[index].title);
+        hp::drawListItem(lcd, row, titleText.c_str(), index == _selected);
     }
-    if (single) hp::drawScrollbar(lcd, count, _top, visible);
-    else hp::drawScrollbar2(lcd, count, _top, visible);
+    hp::drawScrollbar(lcd, count, _top, visible);
 }
 void App09::_draw() {
     _dirty = false; _lastDraw = millis(); _drawnTxBusy = _txBusy.load();
@@ -89,18 +124,26 @@ void App09::_draw() {
             _drawFooter("", "--", "Cancel");
             hp::drawHourglassScreen(lcd, clipped(_libraryTitle).c_str(), millis() / 8);
             break;
-        case Scene::Learn:
+        case Scene::Learn: {
             hp::drawHeader(lcd, "Learn Signal", "RX", hp::COL_WARN);
             _drawFooter("L:Mode R:Decode", _easy ? "Skip" : "", "Back");
             lcd.setTextColor(hp::COL_FG, hp::COL_BG);
-            lcd.setCursor(12, 40); lcd.print("Point remote at IR port");
-            lcd.setCursor(12, 62); lcd.print("and press a button");
+            lcd.setCursor(68, 34); lcd.print("Point remote at IR port");
+            lcd.setCursor(88, 54); lcd.print("and press a button");
+            drawLearnIllustration(lcd, 70, 78);
             lcd.setTextColor(hp::COL_ACCENT, hp::COL_BG);
-            lcd.setCursor(12, 80); lcd.print(_easy ? EasyNames[_easyIndex] : "Waiting for signal...");
-            hp::drawScanWave(lcd, 72, millis() / 8);
-            hp::drawStat(lcd, 5, "Mode", _easy ? "Easy" : "Manual");
-            hp::drawStat(lcd, 6, "Decoding", decodeName(_decodeMode));
+            const char* waiting = _easy ? EasyNames[_easyIndex] : "Waiting for signal...";
+            lcd.setCursor((hp::W - int(strlen(waiting)) * 8) / 2, 148); lcd.print(waiting);
+            const char* labels[] = {"Mode", "Decoding"};
+            const char* values[] = {_easy ? "Easy" : "Manual", decodeName(_decodeMode)};
+            for (int row = 0; row < 2; ++row) {
+                lcd.setTextColor(hp::COL_DIM, hp::COL_BG);
+                lcd.setCursor(12, 174 + row * 20); lcd.print(labels[row]);
+                lcd.setTextColor(hp::COL_ACCENT, hp::COL_BG);
+                lcd.setCursor(120, 174 + row * 20); lcd.print(": "); lcd.print(values[row]);
+            }
             break;
+        }
         case Scene::Result: {
             hp::drawHeader(lcd, "Signal Received", _drawnTxBusy ? "TX" : "OK", hp::COL_WARN);
             _drawFooter("L:Retry R:Save", "Send", "Back");

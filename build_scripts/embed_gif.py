@@ -19,7 +19,7 @@ hdr_out = os.path.join(splash_dir, "splash_gif.h")
 
 gif_exists = os.path.isfile(gif_path)
 gif_size   = os.path.getsize(gif_path) if gif_exists else 0
-gif_fwd    = gif_path.replace("\\", "/")   # GAS requires forward slashes on Windows
+gif_fwd    = os.path.relpath(gif_path, project_dir).replace("\\", "/")   # GAS requires forward slashes on Windows
 
 boot_mp3_path = os.path.join(system_asset_dir, "boot_sound effects.mp3")
 button_mp3_path = os.path.join(system_asset_dir, "button_sound effects.mp3")
@@ -181,7 +181,7 @@ def incbin_symbol(symbol, path, exists, length=0):
     if not exists:
         return f"    .global {symbol}\n{symbol}:\n"
     return (f"    .global {symbol}\n{symbol}:\n"
-            f'    .incbin "{path.replace(chr(92), "/")}", 0, {length}\n'
+            f'    .incbin "{os.path.relpath(path, project_dir).replace(chr(92), "/")}", 0, {length}\n'
             "    .balign 4\n")
 
 sound_asm = ("    .section .rodata\n"
@@ -205,33 +205,31 @@ print(f"[embed_sound] boot={boot_size/1024:.1f}/{boot_source_size/1024:.1f} KB, 
 # Embed VU Meter artwork in flash. The application decodes these PNGs directly
 # from RODATA, so it no longer depends on files being present on the SD card.
 vu_asset_dir = os.path.join(project_dir, "src", "app", "app_03", "assets")
-vu_bg_path = os.path.join(vu_asset_dir, "vu_meter_bg.png")
-vu_mask_path = os.path.join(vu_asset_dir, "vu_meter_mask.png")
 vu_asm_out = os.path.join(project_dir, "src", "app", "app_03", "vu_meter_assets.S")
 vu_header_out = os.path.join(project_dir, "src", "app", "app_03", "vu_meter_assets.h")
 
-vu_bg_exists = os.path.isfile(vu_bg_path)
-vu_mask_exists = os.path.isfile(vu_mask_path)
-vu_bg_size = os.path.getsize(vu_bg_path) if vu_bg_exists else 0
-vu_mask_size = os.path.getsize(vu_mask_path) if vu_mask_exists else 0
+vu_assets = []
+for name in ("bg", "needle", "mask"):
+    path = os.path.join(vu_asset_dir, f"vu_meter_{name}.png")
+    exists = os.path.isfile(path)
+    vu_assets.append((f"vu_meter_{name}_png", path, exists,
+                      os.path.getsize(path) if exists else 0))
 
-vu_asm = ("    .section .rodata\n"
-          "    .balign 4\n" +
-          incbin_symbol("vu_meter_bg_png", vu_bg_path, vu_bg_exists, vu_bg_size) +
-          incbin_symbol("vu_meter_mask_png", vu_mask_path, vu_mask_exists, vu_mask_size))
+vu_asm = "    .section .rodata\n    .balign 4\n" + "".join(
+    incbin_symbol(*asset) for asset in vu_assets)
 vu_header = ("#pragma once\n"
              "#include <stddef.h>\n"
              "#include <stdint.h>\n\n"
              "#ifdef __cplusplus\n"
              "extern \"C\" {\n"
              "#endif\n"
-             "extern const uint8_t vu_meter_bg_png[];\n"
-             "extern const uint8_t vu_meter_mask_png[];\n"
+             + "".join(f"extern const uint8_t {symbol}[];\n"
+                       for symbol, _, _, _ in vu_assets) +
              "#ifdef __cplusplus\n"
              "}\n"
              "#endif\n\n"
-             f"static constexpr size_t vu_meter_bg_png_len = {vu_bg_size}u;\n"
-             f"static constexpr size_t vu_meter_mask_png_len = {vu_mask_size}u;\n")
+             + "".join(f"static constexpr size_t {symbol}_len = {size}u;\n"
+                       for symbol, _, _, size in vu_assets))
 
 for path, body in ((vu_asm_out, vu_asm), (vu_header_out, vu_header)):
     existing = open(path).read() if os.path.isfile(path) else ""
@@ -239,4 +237,5 @@ for path, body in ((vu_asm_out, vu_asm), (vu_header_out, vu_header)):
         with open(path, "w") as f:
             f.write(body)
 
-print(f"[embed_vu] bg={vu_bg_size/1024:.1f} KB, mask={vu_mask_size/1024:.1f} KB")
+print("[embed_vu] " + ", ".join(
+    f"{symbol}={size/1024:.1f} KB" for symbol, _, _, size in vu_assets))

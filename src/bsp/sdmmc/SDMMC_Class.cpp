@@ -1,23 +1,14 @@
 /**
  * @file SDMMC_Class.cpp
- * @brief SDMMC implementation with multi-frequency auto-negotiation.
- *
- * Frequency ladder (1-bit, most compatible):
- *   40 MHz — fast cards (Samsung/SanDisk U3, A2)
- *   20 MHz — standard high-speed (class 10)
- *   10 MHz — generic class 6 / cheap clone cards
- *    5 MHz — very slow / edge-case cards, also helps at cold boot
- *
- * The ESP32-S3 SDMMC controller uses internal CLK; no external 50-Ω
- * impedance matching is needed for 1-bit mode below 25 MHz.
+ * @brief Mount the SD card at the existing board clock with one slower retry.
  */
 #include "SDMMC_Class.hpp"
 #include "../config.h"
 #include <Arduino.h>
+#include "diskio_impl.h"
+#include "ff.h"
 
-/* Frequency ladder — descending, most compatible last */
-static constexpr uint32_t kFreqTable[] = { 40000, 20000, 10000, 5000 };
-static constexpr int       kFreqCount  = (int)(sizeof(kFreqTable) / sizeof(kFreqTable[0]));
+static constexpr uint32_t kFreqTable[] = { 10000, 5000 };
 
 /* ── Mount / Unmount ──────────────────────────────────────────── */
 
@@ -25,18 +16,16 @@ bool SDMMC_Class::begin(bool mode4bit)
 {
     if (_mounted) return true;
 
-    SD_MMC.setPins(HAL_PIN_SD_CLK, HAL_PIN_SD_CMD, HAL_PIN_SD_D0);
+    if (!SD_MMC.setPins(HAL_PIN_SD_CLK, HAL_PIN_SD_CMD, HAL_PIN_SD_D0)) return false;
 
-    for (int i = 0; i < kFreqCount; i++) {
-        if (_tryMount(kFreqTable[i], mode4bit)) {
+    for (uint32_t frequency : kFreqTable) {
+        if (_tryMount(frequency, mode4bit)) {
             Serial.printf("[SDMMC] Mounted at %u kHz (%s, %s)\n",
                           _freq_khz,
                           cardTypeStr(),
                           mode4bit ? "4-bit" : "1-bit");
             return true;
         }
-        /* Brief settle before next attempt */
-        delay(50);
     }
 
     Serial.println("[SDMMC] Mount failed at all frequencies");
@@ -49,28 +38,58 @@ void SDMMC_Class::end()
     _mounted  = false;
     _type     = CardType::NONE;
     _freq_khz = 0;
+    _drive    = FF_DRV_NOT_USED;
 }
 
 /* ── Capacity ─────────────────────────────────────────────────── */
 
-uint64_t SDMMC_Class::cardSize()   const { return _mounted ? SD_MMC.cardSize()   : 0; }
-uint64_t SDMMC_Class::totalBytes() const { return _mounted ? SD_MMC.totalBytes() : 0; }
-uint64_t SDMMC_Class::usedBytes()  const { return _mounted ? SD_MMC.usedBytes()  : 0; }
-uint64_t SDMMC_Class::freeBytes()  const { return _mounted ? (totalBytes() - usedBytes()) : 0; }
+uint64_t SDMMC_Class::cardSize() const { return _mounted ? SD_MMC.cardSize() : 0; }
 
-/* ── Active hot-plug probe ────────────────────────────────────── */
+bool SDMMC_Class::volumeUsage(uint64_t& total, uint64_t& free) const
+{
+    if (!_mounted) return false;
+    const char drive[] = {char('0' + _drive), ':', '\0'};
+    FATFS* fs;
+    DWORD clusters;
+    if (f_getfree(drive, &clusters, &fs) != FR_OK || fs->n_fatent < 2 ||
+        clusters > fs->n_fatent - 2)
+        return false;
+#if FF_MIN_SS != FF_MAX_SS
+    const uint64_t cluster_size = (uint64_t)fs->csize * fs->ssize;
+#else
+    const uint64_t cluster_size = (uint64_t)fs->csize * FF_MIN_SS;
+#endif
+    total = (fs->n_fatent - 2) * cluster_size;
+    free = clusters * cluster_size;
+    return total != 0;
+}
+
+uint64_t SDMMC_Class::totalBytes() const
+{
+    uint64_t total, free;
+    return volumeUsage(total, free) ? total : 0;
+}
+
+uint64_t SDMMC_Class::usedBytes() const
+{
+    uint64_t total, free;
+    return volumeUsage(total, free) ? total - free : 0;
+}
+
+uint64_t SDMMC_Class::freeBytes() const
+{
+    uint64_t total, free;
+    return volumeUsage(total, free) ? free : 0;
+}
+
+/* ── Mounted volume check ────────────────────────────────────── */
 
 bool SDMMC_Class::isPresent()
 {
     if (!_mounted) return false;
     File f = SD_MMC.open("/");
-    bool ok = (bool)f;
+    bool ok = f && f.isDirectory();
     if (f) f.close();
-    if (!ok) {
-        /* Card was removed; update internal state */
-        _mounted = false;
-        _type    = CardType::NONE;
-    }
     return ok;
 }
 
@@ -91,8 +110,11 @@ const char* SDMMC_Class::cardTypeStr() const
 
 bool SDMMC_Class::_tryMount(uint32_t freq_khz, bool mode4bit)
 {
-    /* SD_MMC.begin(path, mode1bit, format_if_fail, max_freq_hz) */
-    bool ok = SD_MMC.begin("/sdcard", !mode4bit, false, freq_khz * 1000UL);
+    // Arduino's mount allocates the next FatFs drive on this same thread.
+    BYTE drive;
+    if (ff_diskio_get_drive(&drive) != ESP_OK) return false;
+    // The pinned Arduino core passes this value to host.max_freq_khz.
+    bool ok = SD_MMC.begin("/sdcard", !mode4bit, false, freq_khz);
     if (!ok) return false;
 
     uint8_t ct = SD_MMC.cardType();
@@ -102,6 +124,7 @@ bool SDMMC_Class::_tryMount(uint32_t freq_khz, bool mode4bit)
     }
 
     _mounted  = true;
+    _drive    = drive;
     _freq_khz = freq_khz;
     _type     = _mapCardType(ct);
     return true;

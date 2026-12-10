@@ -1,11 +1,6 @@
 /**
  * @file SDMMC_Class.hpp
- * @brief BSP SDMMC — auto-frequency negotiation for broad card compatibility.
- *
- * begin() tries descending frequencies until mount succeeds:
- *   40 MHz → 20 MHz → 10 MHz → 5 MHz  (1-bit, /sdcard)
- * This covers SD / SDHC / SDXC / MMC and cheap generic cards that refuse
- * high-speed clocks.
+ * @brief BSP SDMMC lifecycle at 10 MHz with a 5 MHz fallback.
  *
  * Usage:
  *   devices.sd.begin();
@@ -44,10 +39,10 @@ public:
     uint64_t totalBytes()  const;
     uint64_t usedBytes()   const;
     uint64_t freeBytes()   const;
+    bool volumeUsage(uint64_t& total, uint64_t& free) const;
 
     /**
-     * Active hot-plug detection: opens "/" on SD_MMC.
-     * More reliable than cardType() which caches state.
+     * Check whether the mounted root can be opened.
      */
     bool isPresent();
 
@@ -55,6 +50,7 @@ private:
     bool     _mounted   = false;
     CardType _type      = CardType::NONE;
     uint32_t _freq_khz  = 0;
+    uint8_t  _drive     = 0xff;
 
     bool _tryMount(uint32_t freq_khz, bool mode4bit);
     CardType _mapCardType(uint8_t raw);

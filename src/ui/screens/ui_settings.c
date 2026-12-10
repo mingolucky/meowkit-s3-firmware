@@ -5,8 +5,7 @@
 
 #include "../ui.h"
 #include "../ui_wifi_bridge.h"
-#include "../ui_sd_bridge.h"
-#include "../../system/usb_msc.h"
+#include "../../system/sd_storage.h"
 #include "../../system/usb_manager.h"
 #include "../../system/settings_bridge.h"
 #include "../../bsp/config.h"
@@ -47,22 +46,16 @@ static void ui_event_settings_button_click(lv_event_t * e)
 static void ui_event_msc_button_click(lv_event_t * e)
 {
     if(lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    lv_disp_t * d = lv_disp_get_default();
+    if (d && d->scr_to_load) return;
 
-    /* Guard: SD card must be present before enabling MSC.
-     * Without a card the host would enumerate an empty drive and MSC init
-     * may panic the SD driver when it tries to read the block count. */
-    if (!ui_sd_present()) {
-        _ui_screen_change(&ui_usb_msc, LV_SCR_LOAD_ANIM_FADE_ON, 350, 0, &ui_usb_msc_screen_init);
-        if(ui_usb_msc_label) lv_label_set_text(ui_usb_msc_label, "no SD card — insert and retry");
-        return;
-    }
-
-    /* Enable MSC first so the host sees the drive immediately after screen
-     * transition completes. Disable is handled by launcher A/B key handlers. */
+    lv_img_cache_invalidate_src(NULL);
     int ok = usb_manager_request(USB_MODE_MSC);
     _ui_screen_change(&ui_usb_msc, LV_SCR_LOAD_ANIM_FADE_ON, 350, 0, &ui_usb_msc_screen_init);
     if(ui_usb_msc_label) {
-        lv_label_set_text(ui_usb_msc_label, ok ? "connected - copy files" : "MSC init failed");
+        lv_label_set_text(ui_usb_msc_label, ok ? "USB sharing. Safely eject on your computer." :
+            sd_storage_state() == SD_STORAGE_EJECTED ? "Mount SD in System first." :
+            "Cannot share SD. Check the card.");
     }
 }
 

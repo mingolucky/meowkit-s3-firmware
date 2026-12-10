@@ -196,9 +196,6 @@ void App09::_run() {
             _easyIndex = std::min(_easyIndex + 1, EasyCount - 1); _nextEasy(); _dirty = true;
         }
         _receive();
-        if (_scene == Scene::Learn && millis() - _lastDraw > 60 && !_dirty) {
-            hp::drawScanWave(_device->Lcd, 72, millis() / 8); _lastDraw = millis();
-        }
         return;
     }
     if (_scene == Scene::Name) {

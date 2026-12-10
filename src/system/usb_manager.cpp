@@ -38,9 +38,17 @@ void usb_manager_init(void)
 
 void usb_manager_poll(void)
 {
+    if (s_active == USB_MODE_MSC) {
+        const auto state = usb_msc_get_state();
+        if (state == USB_MSC_HOST_EJECTED || state == USB_MSC_ERROR || state == USB_MSC_STOPPING)
+            usb_manager_request(USB_MODE_NONE);
+    }
 #if ARDUINO_USB_MODE == 0 && ARDUINO_USB_CDC_ON_BOOT
     if (!s_download_requested.exchange(false)) return;
-    usb_manager_request(USB_MODE_NONE);
+    if (!usb_manager_request(USB_MODE_NONE)) {
+        s_download_requested.store(true);
+        return;
+    }
     settings_flush();
     delay(150); // USB SET_LINE_CODING must finish before removing the PHY.
     usb_download_restart();
@@ -78,6 +86,7 @@ int usb_manager_request(usb_mode_t mode)
 
     usb_mode_t prev = s_active;
     _teardown(prev);
+    if (prev == USB_MODE_MSC && usb_msc_is_active()) return 0;
     s_active = USB_MODE_NONE;
 
     int ok = _bring_up(mode);

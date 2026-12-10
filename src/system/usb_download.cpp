@@ -20,6 +20,15 @@ __attribute__((constructor(101))) void enter_download_before_usb() {
     cookie.magic = cookie.inverse = 0;
     if (!requested || (reason != RTC_SW_CPU_RESET && reason != RTC_SW_SYS_RESET)) return;
 
+    // Global constructors run before IDF disables the boot watchdog. Do not
+    // carry it into ROM, where a browser permission dialog can outlast it.
+    REG_WRITE(RTC_CNTL_WDTWPROTECT_REG, 0x50D83AA1u);
+    REG_WRITE(RTC_CNTL_WDTCONFIG0_REG, 0);
+    REG_WRITE(RTC_CNTL_WDTWPROTECT_REG, 0);
+    REG_WRITE(RTC_CNTL_SWD_WPROTECT_REG, RTC_CNTL_SWD_WKEY_VALUE);
+    REG_SET_BIT(RTC_CNTL_SWD_CONF_REG, RTC_CNTL_SWD_AUTO_FEED_EN);
+    REG_WRITE(RTC_CNTL_SWD_WPROTECT_REG, 0);
+
     periph_module_reset(PERIPH_USB_MODULE);
     periph_module_disable(PERIPH_USB_MODULE);
     REG_CLR_BIT(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_USB_PAD_ENABLE);

@@ -32,7 +32,7 @@ private:
         bool a = false, b = false, held = false;
     } _input;
     meow_ir::DirectionRepeat _directionRepeat[4];
-    struct Item { String title, subtitle; };
+    struct Item { String title; };
     struct Frame { Scene scene; int selected, top; String directory; };
     struct LibraryRecord { uint16_t action; uint32_t offset; };
 
@@ -108,7 +108,6 @@ private:
     void _drawButton(int x, int y, int w, int h, const char* label,
                      bool selected = false);
     int _listVisible() const;
-    bool _singleLineList() const;
     void _drawNameKeyboard();
     void _moveNameKey(int horizontal, int vertical);
     void _updateLed();

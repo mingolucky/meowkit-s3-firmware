@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-/** Register LVGL filesystem driver for SD_MMC (call after SD mount) */
+/** Register the LVGL driver once. Files are available when the SD volume is mounted. */
 void lv_fs_fatfs_init(void);
 
 #ifdef __cplusplus

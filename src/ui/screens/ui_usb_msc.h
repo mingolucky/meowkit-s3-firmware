@@ -6,11 +6,14 @@
 #ifndef UI_USB_MSC_H
 #define UI_USB_MSC_H
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // SCREEN: ui_usb_msc
+void ui_usb_msc_action(bool back);
 extern void ui_usb_msc_screen_init(void);
 extern void ui_usb_msc_screen_destroy(void);
 extern lv_obj_t * ui_usb_msc;

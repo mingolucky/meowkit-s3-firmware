@@ -5,13 +5,12 @@
  * TODO fields marked below need companion BSP/service wired in:
  *   - wifi_*    : WiFi_Class (bsp/wifi)
  *   - bt_active : BLE profile state (no BSP wrapper yet)
- *   - sd_present: SDMMC_Class or active probe
  */
 #include "device_status.h"
 #include "settings_bridge.h"
+#include "sd_storage.h"
 #include <Arduino.h>
 #include <WiFi.h>
-#include <SD_MMC.h>
 
 static DeviceStatus s_status = {};
 
@@ -34,12 +33,7 @@ void device_status_update(DEVICES* dev)
     /* ── Brightness / Volume from settings bridge ────────────── */
     s_status.lcd_brightness = sys_get_brightness();
 
-    /* ── SD card — active probe (hot-plug safe) ──────────────── */
-    {
-        File f = SD_MMC.open("/");
-        s_status.sd_present = (bool)f;
-        if (f) f.close();
-    }
+    s_status.sd_present = sd_storage_state() == SD_STORAGE_READY;
 
     /* ── Battery / charging from AXP173 ─────────────────────── */
     if (dev) {

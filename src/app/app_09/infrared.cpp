@@ -18,6 +18,7 @@ void App09::onOpen() {
     _scan = {}; _scanPending = false; _holdLatched = false;
     _learned = {}; _rxEnabled = false;
     _ledActive = _ledOn = false;
+    _ledPhaseStart = _ledUntil = 0;
     _device->led.off();
     _sender = new IRsend(HAL_PIN_IR_TX);
     _sender->begin();
@@ -99,10 +100,7 @@ void App09::_message(const char* title, const String& detail, uint32_t duration)
     _push(Scene::Message);
 }
 int App09::_listVisible() const {
-    return _singleLineList() ? hp::LIST_VIS : hp::LIST2_VIS;
-}
-bool App09::_singleLineList() const {
-    return _scene == Scene::Main || _scene == Scene::Files || _scene == Scene::Universal;
+    return hp::LIST_VIS;
 }
 void App09::_sampleInput() {
     auto& b = _device->button;
@@ -133,29 +131,29 @@ void App09::_enter() {
     _items.clear();
     switch (_scene) {
         case Scene::Main:
-            _items = {{"Universal Remotes", ""},
-                      {"Learn New Remote", ""},
-                      {"Saved Remotes", ""}};
+            _items = {{"Universal Remotes"},
+                      {"Learn New Remote"},
+                      {"Saved Remotes"}};
             _selected = _mainSelected; break;
         case Scene::Files: _refreshFiles(); break;
         case Scene::Remote:
-            for (const auto& s : _signals) _items.push_back({s.name.c_str(), protocolName(s)});
-            _items.push_back({"+ Add Button", "Learn into this remote"});
-            _items.push_back({"Edit", "Rename / reorder / delete"}); break;
+            for (const auto& s : _signals) _items.push_back({s.name.c_str()});
+            _items.push_back({"+ Add Button"});
+            _items.push_back({"Edit"}); break;
         case Scene::Edit:
-            _items = {{"Add Button", "Learn into this remote"}, {"Rename Button", "Change a button name"},
-                {"Move Button", "Change button order"}, {"Delete Button", "Remove one signal"},
-                {"Rename Remote", "Rename the .ir file"}, {"Delete Remote", "Remove this remote file"}};
+            _items = {{"Add Button"}, {"Rename Button"},
+                {"Move Button"}, {"Delete Button"},
+                {"Rename Remote"}, {"Delete Remote"}};
             break;
         case Scene::ButtonSelect: case Scene::Move:
-            for (const auto& s : _signals) _items.push_back({s.name.c_str(), protocolName(s)});
+            for (const auto& s : _signals) _items.push_back({s.name.c_str()});
             break;
         case Scene::Universal:
-            for (const auto& c : meow_ir::Categories) _items.push_back({c.title, ""});
-            _items.push_back({"Load from Library File", ""});
+            for (const auto& c : meow_ir::Categories) _items.push_back({c.title});
+            _items.push_back({"Load from Library File"});
             _selected = _universalSelected; break;
         case Scene::Actions:
-            for (const auto& action : _actions) _items.push_back({action, "Scan every matching record"});
+            for (const auto& action : _actions) _items.push_back({action});
             break;
         default: break;
     }

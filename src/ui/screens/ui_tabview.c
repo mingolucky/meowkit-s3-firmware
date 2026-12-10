@@ -4,9 +4,9 @@
 // Project name: main_interface
 
 #include "../ui.h"
-#include "../ui_sd_bridge.h"
 #include "../ui_wifi_bridge.h"
 #include "../../system/settings_bridge.h"
+#include "../../system/sd_storage.h"
 #include "../../system/persist.h"
 #include <time.h>
 #include <esp_system.h>
@@ -60,6 +60,12 @@ static lv_obj_t  * s_sys_bat_pct_lbl = NULL;
 static lv_obj_t  * s_sys_bat_status  = NULL;
 static lv_obj_t  * s_sys_bat_fill    = NULL;
 static lv_timer_t * s_sys_bat_timer  = NULL;
+static lv_obj_t * s_sd_status = NULL;
+static lv_obj_t * s_sd_usage = NULL;
+static lv_obj_t * s_sd_bar = NULL;
+static lv_obj_t * s_sd_action = NULL;
+static bool s_sd_visible = false;
+static sd_storage_state_t s_sd_displayed;
 
 // ── Callbacks ─────────────────────────────────────────────────────────────
 
@@ -70,9 +76,53 @@ static void slider_pct_cb(lv_event_t * e)
     if(lbl) lv_label_set_text_fmt(lbl, "%d%%", (int)lv_slider_get_value(sl));
 }
 
+static void refresh_sd_card(const char * message)
+{
+    const sd_storage_state_t state = sd_storage_state();
+    s_sd_displayed = state;
+    const bool mounted = state == SD_STORAGE_READY;
+    const char * status = state == SD_STORAGE_EJECTED ? "Safe to remove" :
+                          state == SD_STORAGE_USB ? "Shared over USB" :
+                          mounted ? "Ready" : "Card unavailable";
+    lv_label_set_text(s_sd_status, message ? message : status);
+    lv_label_set_text(lv_obj_get_child(s_sd_action, 0), mounted ? "Safe Remove" : "Mount SD");
+    if (state == SD_STORAGE_USB) lv_obj_add_state(s_sd_action, LV_STATE_DISABLED);
+    else lv_obj_clear_state(s_sd_action, LV_STATE_DISABLED);
+
+    uint64_t total, free;
+    if (sd_storage_usage(&total, &free)) {
+        unsigned percent = (unsigned)((total - free) * 100ULL / total);
+        unsigned free_mib = (unsigned)(free / 1048576ULL);
+        unsigned total_mib = (unsigned)(total / 1048576ULL);
+        lv_label_set_text_fmt(s_sd_usage, "%u%% used\n%u / %u MiB free", percent, free_mib, total_mib);
+        lv_bar_set_value(s_sd_bar, (int)percent, LV_ANIM_OFF);
+    } else {
+        lv_label_set_text(s_sd_usage, mounted ? "Space unavailable" : "");
+        lv_bar_set_value(s_sd_bar, 0, LV_ANIM_OFF);
+    }
+}
+
+static void sd_card_action_cb(lv_event_t * e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    const sd_storage_state_t state = sd_storage_state();
+    if (state == SD_STORAGE_USB) return;
+    if (state == SD_STORAGE_READY) {
+        lv_img_cache_invalidate_src(NULL);
+        refresh_sd_card(sd_storage_eject() ? NULL : "Close SD files first");
+    } else {
+        refresh_sd_card(sd_storage_mount() ? NULL : "Check card or file system");
+    }
+}
+
 static void _sys_bat_refresh(lv_timer_t * t)
 {
     (void)t;
+    const bool visible = s_sd_status && lv_scr_act() == ui_tabview &&
+                         lv_tabview_get_tab_act(ui_tabview_settings) == 4;
+    if (visible && (!s_sd_visible || s_sd_displayed != sd_storage_state()))
+        refresh_sd_card(NULL);
+    s_sd_visible = visible;
     if (!s_sys_bat_pct_lbl || !s_sys_bat_status || !s_sys_bat_fill) return;
 
     int  pct      = power_battery_pct();
@@ -754,36 +804,14 @@ static void build_tab_system(lv_obj_t * page)
     y += 20;
 
     {
-        uint64_t sd_total = (uint64_t)ui_sd_total_bytes();
-        uint64_t sd_used  = (uint64_t)ui_sd_used_bytes();
-        int sd_pct = (sd_total > 0) ? (int)((sd_used * 100ULL) / sd_total) : 0;
-        char sd_info[40];
-        if(sd_total == 0) {
-            lv_snprintf(sd_info, sizeof(sd_info), "not mounted");
-        } else {
-            uint32_t u_mb = (uint32_t)(sd_used  / 1048576UL);
-            uint32_t t_mb = (uint32_t)(sd_total / 1048576UL);
-            if(t_mb >= 1024)
-                lv_snprintf(sd_info, sizeof(sd_info), "%u.%u / %u.%u GB",
-                            u_mb / 1024, (u_mb % 1024) * 10 / 1024,
-                            t_mb / 1024, (t_mb % 1024) * 10 / 1024);
-            else
-                lv_snprintf(sd_info, sizeof(sd_info), "%u / %u MB", u_mb, t_mb);
-        }
-
-        lv_obj_t * c_sd = mk_card(sc, y, 68);
+        lv_obj_t * c_sd = mk_card(sc, y, 143);
         mk_lbl(c_sd, "SD Card", 0, 0, TV_TEXT, &ui_font_name_14);
-        mk_bar(c_sd, 0, 20, CARD_INN, sd_pct, TV_ORANGE);
-        {
-            lv_obj_t * l = lv_label_create(c_sd);
-            lv_label_set_text(l, sd_info);
-            lv_obj_set_pos(l, 0, 38);
-            lv_obj_set_width(l, CARD_INN);
-            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
-            lv_obj_set_style_text_color(l, lv_color_hex(TV_MUTED), 0);
-            lv_obj_set_style_text_font(l, &ui_font_name_14, 0);
-        }
-        y += 68 + 8;
+        s_sd_status = mk_lbl(c_sd, "", 0, 19, TV_TEXT, &ui_font_name_14);
+        s_sd_bar = mk_bar(c_sd, 0, 40, CARD_INN - 2, 0, TV_ORANGE);
+        s_sd_usage = mk_lbl(c_sd, "", 0, 55, TV_MUTED, &ui_font_name_14);
+        s_sd_action = mk_outline_btn(c_sd, 0, 94, CARD_INN - 2, 32,
+                                      "Mount SD", TV_LIME, sd_card_action_cb);
+        y += 143 + 8;
     }
 
     // ── FLASH / NVS ──────────────────────────────────────────────────────────
@@ -946,6 +974,8 @@ void ui_tabview_screen_destroy(void)
     s_sys_bat_pct_lbl = NULL;
     s_sys_bat_status  = NULL;
     s_sys_bat_fill    = NULL;
+    s_sd_status = s_sd_usage = s_sd_bar = s_sd_action = NULL;
+    s_sd_visible = false;
 
     if(ui_tabview) lv_obj_del(ui_tabview);
 

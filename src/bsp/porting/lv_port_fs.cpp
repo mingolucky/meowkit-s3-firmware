@@ -4,6 +4,7 @@
  */
 
 #include "lv_port_fs.h"
+#include "../../system/sd_storage.h"
 #include <SD_MMC.h>
 #include <Arduino.h>
 
@@ -67,6 +68,7 @@ void lv_fs_fatfs_init(void)
 static void * fs_open(lv_fs_drv_t * drv, const char * path, lv_fs_mode_t mode)
 {
     LV_UNUSED(drv);
+    if (!sd_storage_hold_file()) return NULL;
     
     // SD_MMC library uses paths relative to SD card root (no /sdcard prefix)
     String fullPath = String("/") + String(path);
@@ -79,11 +81,15 @@ static void * fs_open(lv_fs_drv_t * drv, const char * path, lv_fs_mode_t mode)
     }
     
     File* file = new File();
-    if (file == NULL) return NULL;
+    if (file == NULL) {
+        sd_storage_release_file();
+        return NULL;
+    }
     
     *file = SD_MMC.open(fullPath.c_str(), openMode);
     if (!(*file)) {
         delete file;
+        sd_storage_release_file();
         return NULL;
     }
     
@@ -100,6 +106,7 @@ static lv_fs_res_t fs_close(lv_fs_drv_t * drv, void * file_p)
     if (file) {
         file->close();
         delete file;
+        sd_storage_release_file();
     }
     return LV_FS_RES_OK;
 }
@@ -166,15 +173,20 @@ static lv_fs_res_t fs_tell(lv_fs_drv_t * drv, void * file_p, uint32_t * pos_p)
 static void * fs_dir_open(lv_fs_drv_t * drv, const char * path)
 {
     LV_UNUSED(drv);
+    if (!sd_storage_hold_file()) return NULL;
     
     String fullPath = String("/") + String(path);
     
     File* dir = new File();
-    if (dir == NULL) return NULL;
+    if (dir == NULL) {
+        sd_storage_release_file();
+        return NULL;
+    }
     
     *dir = SD_MMC.open(fullPath.c_str());
     if (!(*dir) || !dir->isDirectory()) {
         delete dir;
+        sd_storage_release_file();
         return NULL;
     }
     
@@ -197,14 +209,13 @@ static lv_fs_res_t fs_dir_read(lv_fs_drv_t * drv, void * dir_p, char * fn)
         return LV_FS_RES_OK;  // End of directory
     }
     
-    if (entry.isDirectory()) {
-        fn[0] = '/';
-        strcpy(&fn[1], entry.name());
-    } else {
-        strcpy(fn, entry.name());
-    }
-    
+    int length = snprintf(fn, LV_FS_MAX_FN_LENGTH, "%s%s",
+                          entry.isDirectory() ? "/" : "", entry.name());
     entry.close();
+    if (length < 0 || length >= LV_FS_MAX_FN_LENGTH) {
+        fn[0] = '\0';
+        return LV_FS_RES_INV_PARAM;
+    }
     return LV_FS_RES_OK;
 }
 
@@ -218,6 +229,7 @@ static lv_fs_res_t fs_dir_close(lv_fs_drv_t * drv, void * dir_p)
     if (dir) {
         dir->close();
         delete dir;
+        sd_storage_release_file();
     }
     return LV_FS_RES_OK;
 }

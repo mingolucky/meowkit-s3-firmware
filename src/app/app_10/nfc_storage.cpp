@@ -1,6 +1,8 @@
 #include "nfc.h"
+#include "../../system/sd_storage.h"
 #include <SD_MMC.h>
 #include <algorithm>
+#include <cerrno>
 
 namespace MOONCAKE::APPS {
 using namespace meow_nfc;
@@ -43,19 +45,30 @@ bool App10::load(const String& path) {
     _path = path; _modified = false; return true;
 }
 bool App10::save(const String& path) {
-    if (SD_MMC.cardType() == CARD_NONE || (!SD_MMC.exists("/nfc") && !SD_MMC.mkdir("/nfc"))) {
-        notice("Save Failed", "Insert a writable SD card."); return false;
+    if (sd_storage_state() != SD_STORAGE_READY) {
+        notice("Save Failed", "Mount SD in System."); return false;
+    }
+    if (!SD_MMC.exists("/nfc") && !SD_MMC.mkdir("/nfc")) {
+        notice("Save Failed", "Cannot create the NFC folder."); return false;
     }
     const String temp = path + ".tmp";
     if (SD_MMC.exists(path) || SD_MMC.exists(temp)) { notice("Save Failed", "File or recovery temp already exists. Choose another name."); return false; }
     const auto text = serializeCapture(*_tag);
     if (text.empty()) { notice("Save Failed", "Invalid capture."); return false; }
-    File file = SD_MMC.open(temp, FILE_WRITE);
-    if (!file) { notice("Save Failed", "Cannot create capture file."); return false; }
-    const auto written = file.write(reinterpret_cast<const uint8_t*>(text.data()), text.size());
-    file.flush(); const size_t size = file.size(); file.close();
-    if (written != text.size() || size != text.size() || SD_MMC.exists(path) || !SD_MMC.rename(temp, path)) {
-        SD_MMC.remove(temp); notice("Save Failed", "SD write or rename failed."); return false;
+    const int fd = sd_storage_create_file(temp.c_str());
+    if (fd < 0) { notice("Save Failed", "Cannot create capture file."); return false; }
+    const bool written = sd_storage_write_all(fd, text.data(), text.size());
+    const int write_error = written ? 0 : errno;
+    const bool synced = sd_storage_sync_close(fd);
+    if (!written || !synced) {
+        const bool full = (written ? errno : write_error) == ENOSPC;
+        SD_MMC.remove(temp);
+        notice("Save Failed", full ? "SD card is full." : "SD write or sync failed.");
+        return false;
+    }
+    if (SD_MMC.exists(path) || !SD_MMC.rename(temp, path)) {
+        notice("Save Failed", "Rename failed. Temporary file kept.");
+        return false;
     }
     _path = path; return true;
 }
