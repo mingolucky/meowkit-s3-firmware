@@ -1,11 +1,8 @@
 # Changelog
 
-## Unreleased
-
-- Automatically retry mounting SD cards inserted after startup, refresh the file browser when card availability changes, and detect removal with a physical sector read. Keep manual safe-eject and USB-sharing ownership intact.
-
 ## [1.0.6] - 2026-12-10
 
+- Automatically retry mounting SD cards inserted after startup, refresh the file browser when card availability changes, and detect removal with a physical sector read. Keep manual safe-eject and USB-sharing ownership intact.
 - Restore App 07 and its icon in the application menu, and include its sources in the release archive.
 - Regenerate embedded GIF, system sound, and Audio Meter artwork references for the current build directory.
 - Update the firmware version shown by the device to v1.0.6.
