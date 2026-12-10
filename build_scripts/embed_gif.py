@@ -19,7 +19,7 @@ hdr_out = os.path.join(splash_dir, "splash_gif.h")
 
 gif_exists = os.path.isfile(gif_path)
 gif_size   = os.path.getsize(gif_path) if gif_exists else 0
-gif_fwd    = os.path.relpath(gif_path, project_dir).replace("\\", "/")   # GAS requires forward slashes on Windows
+gif_fwd    = gif_path.replace("\\", "/")   # GAS requires forward slashes on Windows
 
 boot_mp3_path = os.path.join(system_asset_dir, "boot_sound effects.mp3")
 button_mp3_path = os.path.join(system_asset_dir, "button_sound effects.mp3")
@@ -181,7 +181,7 @@ def incbin_symbol(symbol, path, exists, length=0):
     if not exists:
         return f"    .global {symbol}\n{symbol}:\n"
     return (f"    .global {symbol}\n{symbol}:\n"
-            f'    .incbin "{os.path.relpath(path, project_dir).replace(chr(92), "/")}", 0, {length}\n'
+            f'    .incbin "{path.replace(chr(92), "/")}", 0, {length}\n'
             "    .balign 4\n")
 
 sound_asm = ("    .section .rodata\n"

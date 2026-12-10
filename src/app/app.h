@@ -22,6 +22,7 @@
 #include "app_04/retro_tv.h"    /* Retro TV     */
 #include "app_05/pc_monitor.h"  /* PC Monitor   */
 #include "app_06/air_mouse.h"   /* Air Mouse    */
+#include "app_07/ble_spam.h"    /* BLE Spam     */
 #include "app_08/badusb.h"      /* Bad USB      */
 #include "app_09/infrared.h"    /* Infrared     */
 #include "app_10/nfc.h"         /* NFC          */
@@ -43,6 +44,7 @@ inline void registerAllApps(mooncake::Mooncake& mc, DEVICES* dev)
     mc.installApp(std::make_unique<MOONCAKE::APPS::App04>(dev));     /* app_04  Retro TV     */
     mc.installApp(std::make_unique<MOONCAKE::APPS::PCMonitor>(dev)); /* app_05  PC Monitor   */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App06>(dev));     /* app_06  Air Mouse    */
+    mc.installApp(std::make_unique<MOONCAKE::APPS::App07>(dev));     /* app_07  BLE Spam     */
     mc.installApp(std::make_unique<MOONCAKE::APPS::AppBadUSB>(dev)); /* app_08  Bad USB      */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App09>(dev));     /* app_09  Infrared     */
     mc.installApp(std::make_unique<MOONCAKE::APPS::App10>(dev));     /* app_10  NFC          */
@@ -62,6 +64,7 @@ static const void* const APP_BUILTIN_ICONS[] = {
     &ui_img_retro_tv_png,    /* app_04  Retro TV    */
     &ui_img_pc_montior_png,  /* app_05  PC Monitor  */
     &ui_img_air_mouse_png,   /* app_06  Air Mouse   */
+    &ui_img_ble_spam_png,    /* app_07  BLE Spam    */
     &ui_img_badusb_png,      /* app_08  Bad USB     */
     &ui_img_infrared_png,    /* app_09  Infrared    */
     &ui_img_nfc_png,         /* app_10  NFC         */

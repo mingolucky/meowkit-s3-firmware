@@ -1,8 +1,7 @@
 # Changelog
 
-## [1.0.5] - 2026-12-10
+## [1.0.5] - 2026-12-09
 
-- Remove App 07 from the public firmware source and application menu.
 - Keep the USB download port available while the browser waits for permission during a BOOT-free update.
 - Add five Audio Meter views: analog VU, waveform, spectrum, stereo vector, and particles. Press A or B to switch views and hold B to exit.
 - Add Lyrebird, an offline synthesizer with songs from 2,423 bird species and solo and chorus playback. See the [credits and license](src/app/app_11/THIRD_PARTY.md).

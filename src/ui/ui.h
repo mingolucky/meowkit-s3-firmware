@@ -69,6 +69,7 @@ LV_IMG_DECLARE(ui_img_app_03_png);    // assets/app_03.png
 LV_IMG_DECLARE(ui_img_app_04_png);    // assets/app_04.png
 LV_IMG_DECLARE(ui_img_app_05_png);    // assets/app_05.png
 LV_IMG_DECLARE(ui_img_app_06_png);    // assets/app_06.png
+LV_IMG_DECLARE(ui_img_app_07_png);    // assets/app_07.png  (placeholder — replace with SquareLine export)
 LV_IMG_DECLARE(ui_img_app_08_png);    // assets/app_08.png
 LV_IMG_DECLARE(ui_img_app_09_png);    // assets/app_09.png
 LV_IMG_DECLARE(ui_img_pcmontior_png);      // assets/pcmontior.png
@@ -79,7 +80,8 @@ LV_IMG_DECLARE(ui_img_vu_meter_png);       // App 03 Audio Meter
 LV_IMG_DECLARE(ui_img_retro_tv_png);       // App 04 Retro TV
 LV_IMG_DECLARE(ui_img_pc_montior_png);     // App 05 PC Monitor (alt spelling)
 LV_IMG_DECLARE(ui_img_air_mouse_png);      // App 06 Air Mouse
-LV_IMG_DECLARE(ui_img_music_png);          // Music (hidden)
+LV_IMG_DECLARE(ui_img_music_png);          // App 07 Music (hidden)
+LV_IMG_DECLARE(ui_img_ble_spam_png);       // App 07 BLE Spam
 LV_IMG_DECLARE(ui_img_badusb_png);         // App 08 BadUSB
 LV_IMG_DECLARE(ui_img_infrared_png);       // App 09 Infrared
 LV_IMG_DECLARE(ui_img_nfc_png);            // App 10: NFC
