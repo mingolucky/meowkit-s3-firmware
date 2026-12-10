@@ -1,5 +1,6 @@
 #include "sd_storage.h"
 #include "../bsp/sdmmc/SDMMC_Class.hpp"
+#include <Arduino.h>
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -8,6 +9,8 @@
 static SDMMC_Class* s_slot = nullptr;
 static sd_storage_state_t s_state = SD_STORAGE_UNAVAILABLE;
 static unsigned s_open_files = 0;
+static uint32_t s_last_mount_attempt = 0;
+static constexpr uint32_t kMountRetryMs = 2000;
 
 void sd_storage_init(SDMMC_Class& slot)
 {
@@ -22,7 +25,15 @@ bool sd_storage_mount(void)
     if (!s_slot || s_state == SD_STORAGE_USB) return false;
     if (s_state == SD_STORAGE_READY) return true;
     s_state = s_slot->begin() ? SD_STORAGE_READY : SD_STORAGE_UNAVAILABLE;
+    s_last_mount_attempt = millis();
     return s_state == SD_STORAGE_READY;
+}
+
+void sd_storage_poll(void)
+{
+    if (!s_slot || s_state != SD_STORAGE_UNAVAILABLE || s_open_files) return;
+    if ((uint32_t)(millis() - s_last_mount_attempt) < kMountRetryMs) return;
+    sd_storage_mount();
 }
 
 bool sd_storage_usage(uint64_t* total, uint64_t* free)
@@ -32,7 +43,7 @@ bool sd_storage_usage(uint64_t* total, uint64_t* free)
 
 void sd_storage_probe(void)
 {
-    if (s_state != SD_STORAGE_READY || s_open_files || s_slot->isPresent()) return;
+    if (!s_slot || s_state != SD_STORAGE_READY || s_open_files || s_slot->isPresent()) return;
     s_slot->end();
     s_state = SD_STORAGE_UNAVAILABLE;
 }

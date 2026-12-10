@@ -5,8 +5,8 @@
 #include "SDMMC_Class.hpp"
 #include "../config.h"
 #include <Arduino.h>
-#include "diskio_impl.h"
 #include "ff.h"
+#include "diskio_impl.h"
 
 static constexpr uint32_t kFreqTable[] = { 10000, 5000 };
 
@@ -86,11 +86,10 @@ uint64_t SDMMC_Class::freeBytes() const
 
 bool SDMMC_Class::isPresent()
 {
-    if (!_mounted) return false;
-    File f = SD_MMC.open("/");
-    bool ok = f && f.isDirectory();
-    if (f) f.close();
-    return ok;
+    if (!_mounted || _drive == FF_DRV_NOT_USED) return false;
+    // Opening the root may succeed from the FAT cache after the card is removed.
+    alignas(4) uint8_t sector[512];
+    return disk_read(_drive, sector, 0, 1) == RES_OK;
 }
 
 /* ── String helpers ───────────────────────────────────────────── */

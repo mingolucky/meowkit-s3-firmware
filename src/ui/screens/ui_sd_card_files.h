@@ -15,6 +15,7 @@ extern void ui_sd_card_files_screen_init(void);
 extern void ui_sd_card_files_screen_destroy(void);
 extern void ui_event_sd_card_files(lv_event_t * e);
 extern void ui_sd_card_files_action_back(void);
+extern void ui_sd_card_files_refresh(void);
 extern lv_obj_t * ui_sd_card_files;
 extern lv_obj_t * ui_sd_card_files_bg;
 extern lv_obj_t * ui_down;

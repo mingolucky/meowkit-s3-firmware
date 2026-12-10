@@ -5,7 +5,7 @@
  * Usage:
  *   devices.sd.begin();
  *   if (devices.sd.isReady()) { ... }
- *   devices.sd.isPresent();    // hot-plug probe (opens "/")
+ *   devices.sd.isPresent();    // hot-plug probe (reads a physical sector)
  */
 #pragma once
 #include <SD_MMC.h>
@@ -42,7 +42,7 @@ public:
     bool volumeUsage(uint64_t& total, uint64_t& free) const;
 
     /**
-     * Check whether the mounted root can be opened.
+     * Check whether the mounted card still responds to a physical sector read.
      */
     bool isPresent();
 

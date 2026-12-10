@@ -20,6 +20,8 @@ typedef enum {
 sd_storage_state_t sd_storage_state(void);
 bool sd_storage_mount(void);
 bool sd_storage_usage(uint64_t* total, uint64_t* free);
+// Retry absent/failed cards on the main loop; explicit eject and USB stay latched.
+void sd_storage_poll(void);
 void sd_storage_probe(void);
 bool sd_storage_eject(void);
 bool sd_storage_take_usb(void);

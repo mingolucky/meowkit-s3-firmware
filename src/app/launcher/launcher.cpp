@@ -308,6 +308,7 @@ void Launcher::onLoop()
 {
     /* Flush dirty settings to NVS after debounce — ~0 cost when clean */
     settings_tick();
+    sd_storage_poll();
 
     if (!_app_running) {
         /* ── GUI state: LVGL active ── */
@@ -563,6 +564,7 @@ void Launcher::updateStatusBar()
         const bool sd_present = state == SD_STORAGE_READY;
         if (sd_present != _sd_ready) {
             mk_event_push(sd_present ? MK_EVT_SD_INSERTED : MK_EVT_SD_REMOVED);
+            if (lv_scr_act() == ui_sd_card_files) ui_sd_card_files_refresh();
         }
         _sd_ready = sd_present;
         if (ui_sd_on && ui_sd_null) {

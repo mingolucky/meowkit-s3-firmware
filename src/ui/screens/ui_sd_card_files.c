@@ -163,7 +163,8 @@ static void _build_file_list(void)
             sd_storage_state_t state = sd_storage_state();
             text = state == SD_STORAGE_USB ? "Card shared over USB" :
                    state == SD_STORAGE_READY ? "Cannot open folder" :
-                                              "Mount SD in System";
+                   state == SD_STORAGE_EJECTED ? "Mount SD in System" :
+                                                "Insert SD card";
         }
         lv_label_set_text(lbl, text);
         lv_obj_set_width(lbl, 260);
@@ -175,6 +176,12 @@ static void _build_file_list(void)
 }
 
 /* ── Public: pop one folder level ────────────────────────────────── */
+
+void ui_sd_card_files_refresh(void)
+{
+    strcpy(_current_path, "/");
+    _build_file_list();
+}
 
 void ui_sd_card_files_action_back(void)
 {
