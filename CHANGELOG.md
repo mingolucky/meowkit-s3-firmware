@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.7] - 2026-12-15
+
+### Improvements
+
+- Improve Air Mouse Bluetooth reconnection and calibration reliability.
+- Improve infrared signal learning and native protocol transmission.
+- Preserve complete AC remote control state data.
+- Improve infrared transmission with hardware PWM carrier modulation.
+- Add support for saving working universal remote signals.
+- Add learned Power Toggle functionality.
+- Improve infrared signal storage and error handling.
+
+### Contributors
+
+- Thanks to @fatoh2 for the Air Mouse fixes (#49)
+  and Infrared improvements contributed in #50.
+
 ## [1.0.6] - 2026-12-10
 
 - Automatically retry mounting SD cards inserted after startup, refresh the file browser when card availability changes, and detect removal with a physical sector read. Keep manual safe-eject and USB-sharing ownership intact.

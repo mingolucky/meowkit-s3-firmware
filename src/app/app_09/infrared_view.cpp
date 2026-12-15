@@ -83,18 +83,32 @@ void App09::_drawButton(int x, int y, int w, int h, const char* label,
 void App09::_drawList(const char* title, const char* action) {
     auto& lcd = _device->Lcd;
     hp::drawHeader(lcd, title, _drawnTxBusy ? "TX" : nullptr, hp::COL_WARN);
-    _drawFooter(_scene == Scene::Files && !_libraryBrowser ? "^v R:Del" : "[^v]Select", action,
-                _scene == Scene::Main ? "Exit" : "Back");
+    const bool power =
+        _scene == Scene::Remote && _selected < int(_signals.size()) && _signals[_selected].powerOff;
+    _drawFooter(power                                                                ? "R:Switch"
+                : _scene == Scene::Files && !_libraryBrowser && !_saveScanToExisting ? "^v R:Del"
+                                                                                     : "[^v]Select",
+                action, _scene == Scene::Main ? "Exit" : "Back");
     const int count = _items.size();
     const int visible = _listVisible();
     meow_ir::listMove(0, count, visible, _selected, _top);
     if (!count) {
+        if (_scene == Scene::SavedMatches) {
+            hp::drawDialog(lcd,
+                           _savedCheckUnavailable   ? "SD unavailable"
+                           : _savedSearch.running() ? "Checking saved remotes..."
+                                                    : "No matches found",
+                           _savedSearch.incomplete() ? "Some files were not checked" : "B: Return to signal");
+            return;
+        }
         hp::drawDialog(lcd, "No items", _scene == Scene::Files ? "Check /infrared on SD" : "Learn a signal first");
         return;
     }
     for (int row = 0; row < visible && _top + row < count; ++row) {
         int index = _top + row;
         auto titleText = clipped(_items[index].title);
+        if (_scene == Scene::Remote && index < int(_signals.size()) && _signals[index].powerOff)
+            titleText = clipped(titleText, 21) + (_signals[index].powerNextOn ? "  Next: ON" : "  Next: OFF");
         hp::drawListItem(lcd, row, titleText.c_str(), index == _selected);
     }
     hp::drawScrollbar(lcd, count, _top, visible);
@@ -106,16 +120,37 @@ void App09::_draw() {
     lcd.setFont(&fonts::efontCN_16);
     switch (_scene) {
         case Scene::Main: _drawList("Infrared", "Enter"); break;
-        case Scene::Files: _drawList(_libraryBrowser ? "Library File" : "Saved Remotes"); break;
-        case Scene::Remote: _drawList(clipped(_remoteName, 24).c_str(), _selected < int(_signals.size()) ? "Hold" : "Enter"); break;
+        case Scene::Files:
+            _drawList(_saveScanToExisting ? "Add Signal To"
+                      : _libraryBrowser   ? "Library File"
+                                          : "Saved Remotes");
+            break;
+        case Scene::SaveScan:
+            _drawList("Save Working Signal", "Choose");
+            break;
+        case Scene::SavedMatches:
+            _drawList(_savedSearch.running()      ? "Saved Matches (checking)"
+                      : _savedSearch.incomplete() ? "Saved Matches (partial)"
+                                                  : "Saved Command Matches",
+                      "File");
+            break;
+        case Scene::Remote:
+            _drawList(clipped(_remoteName, 24).c_str(), _selected < int(_signals.size())
+                                                            ? (_signals[_selected].powerOff ? "Send" : "Hold")
+                                                            : "Enter");
+            break;
         case Scene::Edit: _drawList("Edit Remote", "Select"); break;
         case Scene::ButtonSelect: _drawList(_editFor == EditFor::Rename ? "Rename Button" : "Delete Button", "Select"); break;
         case Scene::Move: _drawList(_moveIndex < 0 ? "Move: Pick Button" : "Move: Up / Down", _moveIndex < 0 ? "Pick" : "Save"); break;
         case Scene::Universal: _drawList("Universal Remotes", "Enter"); break;
         case Scene::Actions: _drawList(clipped(_libraryTitle, 24).c_str(), "Scan"); break;
         case Scene::Name:
-            hp::drawHeader(lcd, _nameFor == NameFor::Learn ? "Name the Button" :
-                _nameFor == NameFor::Button ? "Rename Button" : "Rename Remote");
+            hp::drawHeader(lcd, _nameFor == NameFor::Power        ? "Name Power Toggle"
+                                : _nameFor == NameFor::Learn      ? "Name the Button"
+                                : _nameFor == NameFor::Button     ? "Rename Button"
+                                : _nameFor == NameFor::ScanButton ? "Name the Button"
+                                : _nameFor == NameFor::ScanRemote ? "Name New Remote"
+                                                                  : "Rename Remote");
             _drawFooter("^v<> Move", _key == KeySave ? "Save" : "Key", "Back");
             _drawNameKeyboard();
             break;
@@ -125,17 +160,26 @@ void App09::_draw() {
             hp::drawHourglassScreen(lcd, clipped(_libraryTitle).c_str(), millis() / 8);
             break;
         case Scene::Learn: {
-            hp::drawHeader(lcd, "Learn Signal", "RX", hp::COL_WARN);
-            _drawFooter("L:Mode R:Decode", _easy ? "Skip" : "", "Back");
+            hp::drawHeader(
+                lcd, _powerLearning ? (_powerHaveOn ? "Learn Power: OFF" : "Learn Power: ON") : "Learn Signal",
+                "RX", hp::COL_WARN);
+            _drawFooter(_powerLearning ? "R:Decode" : "L:Mode R:Decode", _easy && !_powerLearning ? "Skip" : "",
+                        "Back");
             lcd.setTextColor(hp::COL_FG, hp::COL_BG);
             lcd.setCursor(68, 34); lcd.print("Point remote at IR port");
-            lcd.setCursor(88, 54); lcd.print("and press a button");
+            const char* prompt = _powerLearning ? (_powerHaveOn ? "Turn the device OFF" : "Turn the device ON")
+                                                : "and press a button";
+            lcd.setCursor((hp::W - int(strlen(prompt)) * 8) / 2, 54);
+            lcd.print(prompt);
             drawLearnIllustration(lcd, 70, 78);
             lcd.setTextColor(hp::COL_ACCENT, hp::COL_BG);
-            const char* waiting = _easy ? EasyNames[_easyIndex] : "Waiting for signal...";
+            const char* waiting = _easy && !_powerLearning ? EasyNames[_easyIndex] : "Waiting for signal...";
             lcd.setCursor((hp::W - int(strlen(waiting)) * 8) / 2, 148); lcd.print(waiting);
             const char* labels[] = {"Mode", "Decoding"};
-            const char* values[] = {_easy ? "Easy" : "Manual", decodeName(_decodeMode)};
+            const char* values[] = {_powerLearning ? "Power pair"
+                                    : _easy        ? "Easy"
+                                                   : "Manual",
+                                    decodeName(_decodeMode)};
             for (int row = 0; row < 2; ++row) {
                 lcd.setTextColor(hp::COL_DIM, hp::COL_BG);
                 lcd.setCursor(12, 174 + row * 20); lcd.print(labels[row]);
@@ -145,19 +189,53 @@ void App09::_draw() {
             break;
         }
         case Scene::Result: {
-            hp::drawHeader(lcd, "Signal Received", _drawnTxBusy ? "TX" : "OK", hp::COL_WARN);
-            _drawFooter("L:Retry R:Save", "Send", "Back");
+            hp::drawHeader(lcd,
+                           _powerLearning ? (_powerHaveOn ? "OFF Received" : "ON Received") : "Signal Received",
+                           _drawnTxBusy ? "TX" : "OK", hp::COL_WARN);
+            _drawFooter(_powerLearning && !_powerHaveOn ? "L:Retry R:Next" : "L:Retry R:Save", "Send", "Back");
             char text[64];
             hp::drawStat(lcd, 0, "Protocol", protocolName(_learned), hp::COL_FG);
             if (_learned.raw) {
                 snprintf(text, sizeof(text), "%u", unsigned(_learned.timings.size())); hp::drawStat(lcd, 1, "Samples", text);
                 snprintf(text, sizeof(text), "%lu Hz", static_cast<unsigned long>(_learned.frequency)); hp::drawStat(lcd, 2, "Carrier", text);
                 snprintf(text, sizeof(text), "%.0f%%", double(_learned.duty * 100)); hp::drawStat(lcd, 3, "Duty", text);
+            } else if (!_learned.legacyProtocol.empty()) {
+                if (_learned.legacyState.empty()) {
+                    snprintf(text, sizeof(text), "0x%llX",
+                             static_cast<unsigned long long>(_learned.legacyValue));
+                    hp::drawStat(lcd, 1, "Code", text);
+                } else {
+                    snprintf(text, sizeof(text), "%u bytes", unsigned(_learned.legacyState.size()));
+                    hp::drawStat(lcd, 1, "State", text);
+                }
+                snprintf(text, sizeof(text), "%u", unsigned(_learned.legacyBits));
+                hp::drawStat(lcd, 2, "Bits", text);
             } else {
                 snprintf(text, sizeof(text), "0x%08lX", static_cast<unsigned long>(_learned.address)); hp::drawStat(lcd, 1, "Address", text);
                 snprintf(text, sizeof(text), "0x%08lX", static_cast<unsigned long>(_learned.command)); hp::drawStat(lcd, 2, "Command", text);
             }
-            lcd.setCursor(12, 178); lcd.print("Hold A to repeat");
+            lcd.setTextColor(hp::COL_ACCENT, hp::COL_BG);
+            lcd.setCursor(12, 130);
+            if (!_savedSearch.matches.empty()) {
+                const auto& match = _savedSearch.matches.front();
+                lcd.print(clipped(String("Remote: ") + match.remote.c_str(), 35));
+                lcd.setCursor(12, 150);
+                lcd.print(clipped(String("Button: ") + match.button.c_str(), 35));
+            } else {
+                lcd.print(_savedCheckUnavailable      ? "Insert SD to save"
+                          : _savedSearch.running()    ? "Checking saved remotes..."
+                          : _savedSearch.incomplete() ? "Saved check incomplete"
+                                                      : "No exact match on SD");
+            }
+            lcd.setTextColor(hp::COL_FG, hp::COL_BG);
+            lcd.setCursor(12, 174);
+            lcd.print(_powerLearning
+                          ? (_powerHaveOn ? "Right: Save ON and OFF together" : "Right: Keep ON and learn OFF")
+                          : "Hold A to repeat");
+            if (!_savedSearch.matches.empty()) {
+                lcd.setCursor(12, 194);
+                lcd.print("Down: View saved matches");
+            }
             break;
         }
         case Scene::Discard:
@@ -172,7 +250,7 @@ void App09::_draw() {
             break;
         case Scene::Panel: {
             const auto& category = meow_ir::Categories[_category];
-            hp::drawHeader(lcd, category.title);
+            hp::drawHeader(lcd, category.title, "SD");
             _drawFooter("^v<> Select", "Scan", "Back");
             const int rows = (category.count + 1) / 2, gap = 6;
             const int height = (hp::CON_H - 12 - (rows - 1) * gap) / rows;
@@ -192,8 +270,15 @@ void App09::_draw() {
             hp::drawStat(lcd, 2, "State", _scan.paused ? "Paused / manual test" : "Scanning library");
             hp::drawProgress(lcd, 12, 126, 296, _scan.total ? float(current) / _scan.total : 0.0f, hp::COL_FG);
             if (_scan.paused) {
-                lcd.setCursor(12, 164); lcd.print("Left / Right: Select signal");
-                lcd.setCursor(12, 186); lcd.print("Up: Resume scanning");
+                lcd.setCursor(12, 150);
+                lcd.print("Left/Right: Select   A: Test");
+                lcd.setCursor(12, 171);
+                lcd.print(_drawnTxBusy     ? "Sending..."
+                          : _scan.verified ? "Down: Save working signal"
+                                           : "Test before saving");
+                lcd.setCursor(12, 192);
+                lcd.print(_scan.verified && current == _scan.total ? "Up: Restart scanning"
+                                                                   : "Up: Resume scanning");
             }
             break;
         }

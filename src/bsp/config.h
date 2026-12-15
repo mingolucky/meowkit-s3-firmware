@@ -14,7 +14,7 @@
  *  Project Meta
  * ═══════════════════════════════════════════════════════════════ */
 #define PROJECT_NAME                "MeowKit-S3"
-#define FIRMWARE_VERSION            "v1.0.6"
+#define FIRMWARE_VERSION            "v1.0.7"
 
 /* ═══════════════════════════════════════════════════════════════
  *  Hardware Board Test (BBT) — set 1 to enable, 0 to disable
